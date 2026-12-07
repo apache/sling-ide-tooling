@@ -43,13 +43,13 @@ def generateStages(String os, def mvnVersion, def javaVersion) {
         "[$prefix] Build shared code": {
             withMaven(maven: mvnVersion, jdk: javaVersion, mavenLocalRepo: '.repository', options: [artifactsPublisher(disabled: true)]) {
                 timeout(10) {
-                    runCmd "mvn -f shared ${goals}"
+                    runCmd "mvn --show-version -f shared ${goals}"
                 }
             }
         }, "[$prefix] Build CLI bundles": {
             withMaven(maven: mvnVersion, jdk: javaVersion, mavenLocalRepo: '.repository', options: [artifactsPublisher(disabled: true)]) {
                 timeout(10) {
-                    runCmd "mvn -f cli ${goals}"
+                    runCmd "mvn --show-version -f cli ${goals}"
                 }
             }
         }, "[$prefix] Build Eclipse plug-ins": {
@@ -58,7 +58,7 @@ def generateStages(String os, def mvnVersion, def javaVersion) {
 	                timeout(60) {
 	                    // workaround for https://issues.jenkins-ci.org/browse/JENKINS-39415
 	                    wrap([$class: 'Xvfb', autoDisplayName: true]) {
-	                        runCmd "mvn -f eclipse ${goals}"
+	                        runCmd "mvn --show-version -f eclipse ${goals}"
 	                    }
 	                }
 
