@@ -34,6 +34,7 @@ import org.apache.sling.ide.sync.content.SyncCommandFactory;
 import org.apache.sling.ide.sync.content.WorkspaceDirectory;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
+import org.apache.sling.ide.sync.content.WorkspaceProject;
 import org.apache.sling.ide.sync.content.WorkspaceResource;
 import org.apache.sling.ide.transport.Command;
 import org.apache.sling.ide.transport.CommandContext;
@@ -218,29 +219,22 @@ localFile);
            resourceProxy = serializationManager.readSerializationData(info);
            normaliseResourceChildren(info, resourceProxy, repository);
 
-           // TODO - not sure if this 100% correct, but we definitely should not refer to the FileInfo as the
-           // .serialization file, since for nt:file/nt:resource nodes this will overwrite the file contents
-           // See https://jackrabbit.apache.org/filevault/vaultfs.html#extended-file-aggregates
-           // where we have the following case
-           // |- sample.jpg
-           // `- sample.jpg.dir
-           // |- .content.xml <-- this is the file we're targeting
-           // `- _jcr_content
-           // `- _dam_thumbnails
-           //      |- 90.jpg
-           //      `- 120.jpg
+           // Extended FileVault aggregates store the binary beside the .dir metadata directory.
            String primaryType = (String) resourceProxy.getProperties().get(Repository.JCR_PRIMARY_TYPE);
            if (Repository.NT_FILE.equals(primaryType)) {
-               // TODO move logic to serializationManager
-               
-               WorkspacePath originalPath = info.getPathRelativeToSyncDir();
-               WorkspaceDirectory parent = info.getParent();
-               String mainFileName = info.getName().replaceAll("\\.dir^", "");
-               info = parent.getFile(new WorkspacePath(mainFileName));
-               WorkspacePath adjustedPath = info.getPathRelativeToSyncDir();
-               
-               logger.trace("Adjusted original location from {0} to {1}", originalPath, adjustedPath);
-
+               WorkspaceDirectory metadataDirectory = info.getParent();
+               String directoryName = metadataDirectory.getName();
+               info = null;
+               if (directoryName.endsWith(".dir")) {
+                   WorkspaceProject project = resource.getProject();
+                   WorkspacePath parentPath = project.getLocalPath()
+                           .relativize(metadataDirectory.getLocalPath().getParent());
+                   String binaryName = directoryName.substring(0, directoryName.length() - ".dir".length());
+                   WorkspaceFile binary = project.getDirectory(parentPath).getFile(new WorkspacePath(binaryName));
+                   if (binary.exists()) {
+                       info = binary;
+                   }
+               }
            }
        } else {
 

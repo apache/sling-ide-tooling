@@ -20,18 +20,22 @@ import static org.hamcrest.CoreMatchers.equalTo;
 import static org.junit.Assert.assertThat;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 
+import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.internal.SlingContentModuleFactory;
 import org.apache.sling.ide.test.impl.helpers.ProjectAdapter;
 import org.apache.sling.ide.test.impl.helpers.TemporaryProject;
+import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.wst.server.core.IModule;
 import org.eclipse.wst.server.core.ServerUtil;
 import org.eclipse.wst.server.core.model.IModuleResource;
 import org.eclipse.wst.server.core.model.ModuleDelegate;
-import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -106,22 +110,20 @@ public class SlingContentModuleAdapterTest {
 
         IModuleResource[] members = moduleDelegate.members();
         
-        int fileIdx = -1;
-        int fileDirIdx = -1;
-        
-        for (int i = 0; i < members.length; i++) {
-            String memberName = members[i].getModuleRelativePath().lastSegment();
-            if (memberName == null) {
-                continue;
-            } else if (memberName.equals("file.dir")) {
-                fileDirIdx = i;
-            } else if (memberName.equals("file")) {
-                fileIdx = i;
+        // Export to Server uses the same order, including when starting inside the sync root.
+        IFolder image = contentProject.getFolder("jcr_root/content/testproject/_jcr_content/image");
+        List<IResource> exportResources = EclipseResources.collectInPublishOrder(image);
+        assertThat(exportResources.stream().map(IResource::getName).toList(),
+                equalTo(List.of("image", "file", "file.dir", ".content.xml", "_jcr_content", "_dam_thumbnails",
+                        "_dam_thumbnail_319.png")));
+        int exportIndex = 0;
+        IPath imageModulePath = image.getProjectRelativePath().removeFirstSegments(1);
+        for (IModuleResource member : members) {
+            if (imageModulePath.isPrefixOf(member.getModuleRelativePath())) {
+                assertThat(member.getModuleRelativePath().lastSegment(), equalTo(exportResources.get(exportIndex++).getName()));
             }
         }
-
-        Assert.assertTrue("file not sorted before file.dir ; file index = " + fileIdx + ", file.dir index = "
-                + fileDirIdx, fileIdx < fileDirIdx);
+        assertThat(exportIndex, equalTo(exportResources.size()));
 
     }
 }

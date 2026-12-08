@@ -42,7 +42,6 @@ import org.apache.sling.ide.serialization.SerializationDataBuilder;
 import org.apache.sling.ide.serialization.SerializationException;
 import org.apache.sling.ide.serialization.SerializationKind;
 import org.apache.sling.ide.serialization.SerializationManager;
-import org.apache.sling.ide.sync.content.WorkspaceDirectory;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.WorkspaceProject;
@@ -145,9 +144,9 @@ public class VltSerializationManager implements SerializationManager {
                 return (WorkspaceFile) resource;
             case FILE:
                 WorkspaceProject project = resource.getProject();
-                WorkspaceDirectory parentDir = project.getDirectory(resource.getLocalPath().getParent());
-                return parentDir.getDirectory(new WorkspacePath(resource.getName() + ".dir"))
-                        .getFile(new WorkspacePath(Constants.DOT_CONTENT_XML));
+                WorkspacePath parentPath = project.getLocalPath().relativize(resource.getLocalPath().getParent());
+                return project.getDirectory(parentPath)
+                        .getFile(new WorkspacePath(resource.getName() + ".dir/" + Constants.DOT_CONTENT_XML));
         }
 
         throw new IllegalArgumentException("Unsupported serialization kind " + serializationKind);

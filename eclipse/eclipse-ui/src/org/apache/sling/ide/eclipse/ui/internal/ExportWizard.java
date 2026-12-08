@@ -27,7 +27,6 @@ import org.apache.sling.ide.transport.Command;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.Result;
 import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IResourceVisitor;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.Status;
@@ -79,28 +78,21 @@ public class ExportWizard extends Wizard {
 
                     try {
 
-                        syncStartPoint.accept(new IResourceVisitor() {
-
-                            @Override
-                            public boolean visit(IResource resource) throws CoreException {
-                                try {
-                                    Command<?> command = factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
-                                            EclipseResources.create(resource));
-                                    if (command == null) {
-                                        return true;
-                                    }
-                                    Result<?> result = command.execute();
-                                    if (!result.isSuccess()) {
-                                        throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
-                                                "Failed exporting: " + result.toString()));
-                                    }
-                                } catch (IOException e) {
-                                    throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
-                                            "Failed exporting: " + e.getMessage()));
-                                }
-                                return true;
+                        for (IResource resource : EclipseResources.collectInPublishOrder(syncStartPoint)) {
+                            Command<?> command = factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
+                                    EclipseResources.create(resource));
+                            if (command == null) {
+                                continue;
                             }
-                        });
+                            Result<?> result = command.execute();
+                            if (!result.isSuccess()) {
+                                throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
+                                        "Failed exporting: " + result.toString()));
+                            }
+                        }
+                    } catch (IOException e) {
+                        throw new InvocationTargetException(new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
+                                "Failed exporting: " + e.getMessage(), e)));
                     } catch (CoreException e) {
                         throw new InvocationTargetException(e);
                     } catch (Throwable t) {
