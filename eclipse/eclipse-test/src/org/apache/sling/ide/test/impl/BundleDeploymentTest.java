@@ -17,7 +17,10 @@
 package org.apache.sling.ide.test.impl;
 
 import static org.hamcrest.CoreMatchers.nullValue;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.concurrent.Callable;
@@ -28,7 +31,6 @@ import org.apache.sling.ide.test.impl.helpers.DisableDebugStatusHandlers;
 import org.apache.sling.ide.test.impl.helpers.ExternalSlingLaunchpad;
 import org.apache.sling.ide.test.impl.helpers.FailOnUnsuccessfulEventsRule;
 import org.apache.sling.ide.test.impl.helpers.LaunchpadConfig;
-import org.apache.sling.ide.test.impl.helpers.MavenDependency;
 import org.apache.sling.ide.test.impl.helpers.OsgiBundleManifest;
 import org.apache.sling.ide.test.impl.helpers.Poller;
 import org.apache.sling.ide.test.impl.helpers.ProjectAdapter;
@@ -39,6 +41,7 @@ import org.apache.sling.ide.test.impl.helpers.TemporaryProject;
 import org.apache.sling.ide.test.impl.helpers.UninstallBundleRule;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.jobs.Job;
 import org.eclipse.jdt.core.JavaCore;
@@ -90,12 +93,7 @@ public class BundleDeploymentTest {
         ProjectAdapter project = new ProjectAdapter(bundleProject);
         project.addNatures(JavaCore.NATURE_ID, "org.eclipse.wst.common.project.facet.core.nature");
 
-        // configure java project with dependencies
-        MavenDependency slingApiDep = new MavenDependency().groupId("org.apache.sling")
-                .artifactId("org.apache.sling.api").version("2.2.0");
-        MavenDependency servletApiDep = new MavenDependency().groupId("javax.servlet").artifactId("servlet-api")
-                .version("2.4");
-        project.configureAsJavaProject(slingApiDep, servletApiDep);
+        project.configureAsJavaProject(fixtureJar("sling-api.jar"), fixtureJar("servlet-api.jar"));
 
         // create DS component class
         try (InputStream simpleServlet = getClass().getResourceAsStream("SimpleServlet.java.v1.txt")) {
@@ -153,6 +151,15 @@ public class BundleDeploymentTest {
                 return null;
             }
         }, nullValue(Void.class));
+    }
+
+    private static IPath fixtureJar(String name) {
+        String directory = System.getProperty("bundle.deployment.fixtures.directory");
+        assertNotNull("Set bundle.deployment.fixtures.directory to the directory of fixture JARs copied by Maven", directory);
+
+        File jar = new File(directory, name);
+        assertTrue("Missing bundle deployment fixture: " + jar, jar.isFile());
+        return Path.fromOSString(jar.getAbsolutePath());
     }
 
     @Test

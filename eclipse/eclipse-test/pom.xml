@@ -36,6 +36,36 @@
 	<build>
 		<plugins>
 			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>copy-bundle-deployment-fixtures</id>
+						<phase>process-test-resources</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${bundleDeploymentFixturesDirectory}</outputDirectory>
+							<artifactItems>
+								<artifactItem>
+									<groupId>org.apache.sling</groupId>
+									<artifactId>org.apache.sling.api</artifactId>
+									<version>2.2.0</version>
+									<destFileName>sling-api.jar</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>javax.servlet</groupId>
+									<artifactId>servlet-api</artifactId>
+									<version>2.4</version>
+									<destFileName>servlet-api.jar</destFileName>
+								</artifactItem>
+							</artifactItems>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
 				<groupId>org.eclipse.tycho</groupId>
 				<artifactId>tycho-ds-plugin</artifactId>
 			</plugin>
@@ -100,6 +130,7 @@
 					<useUIHarness>true</useUIHarness>
 					<useUIThread>false</useUIThread>
 					<systemProperties>
+						<bundle.deployment.fixtures.directory>${bundleDeploymentFixturesDirectory}</bundle.deployment.fixtures.directory>
 						<launchpad.http.port>${http.port}</launchpad.http.port>
 						<org.slf4j.simpleLogger.showDateTime>true</org.slf4j.simpleLogger.showDateTime>
 						<org.slf4j.simpleLogger.dateTimeFormat>yyyy-MM-dd HH:mm:ss:SSS Z</org.slf4j.simpleLogger.dateTimeFormat>
@@ -169,6 +200,7 @@
 	</build>
 
 	<properties>
+		<bundleDeploymentFixturesDirectory>${project.build.directory}/bundle-deployment-fixtures</bundleDeploymentFixturesDirectory>
 		<defaultLogLevel>INFO</defaultLogLevel>
 		<startTimeoutSeconds>120</startTimeoutSeconds>
 	</properties>

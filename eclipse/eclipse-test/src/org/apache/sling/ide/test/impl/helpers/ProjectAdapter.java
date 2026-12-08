@@ -20,14 +20,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.Manifest;
 
-import org.apache.maven.artifact.Artifact;
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
@@ -42,7 +39,6 @@ import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.launching.JavaRuntime;
-import org.eclipse.m2e.core.MavenPlugin;
 import org.eclipse.wst.common.project.facet.core.IFacetedProject;
 import org.eclipse.wst.common.project.facet.core.IProjectFacet;
 import org.eclipse.wst.common.project.facet.core.IProjectFacetVersion;
@@ -77,22 +73,14 @@ public class ProjectAdapter {
 
     }
 
-    public void configureAsJavaProject(MavenDependency... dependencies) throws CoreException {
-
-        // get dependency to required artifacts
-
-        List<Artifact> resolvedArtifacts = new ArrayList<>(dependencies.length);
-        for (MavenDependency d : dependencies) {
-            resolvedArtifacts.add(MavenPlugin.getMaven().resolve(d.getGroupId(), d.getArtifactId(), d.getVersion(),
-                    "jar", "", MavenPlugin.getMaven().getArtifactRepositories(), new NullProgressMonitor()));
-        }
+    public void configureAsJavaProject(IPath... libraries) throws CoreException {
 
         // create java project
         javaProject = JavaCore.create(project);
         Set<IClasspathEntry> entries = new HashSet<>();
         entries.add(JavaRuntime.getDefaultJREContainerEntry());
-        for (Artifact artifact : resolvedArtifacts) {
-            entries.add(JavaCore.newLibraryEntry(Path.fromOSString(artifact.getFile().getAbsolutePath()), null, null));
+        for (IPath library : libraries) {
+            entries.add(JavaCore.newLibraryEntry(library, null, null));
         }
 
         IFolder src = project.getFolder("src");
