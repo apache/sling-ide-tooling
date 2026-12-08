@@ -17,16 +17,14 @@
 package org.apache.sling.ide.eclipse.core.internal;
 
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
+import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.ProjectUtil;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IResourceVisitor;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
@@ -34,7 +32,6 @@ import org.eclipse.wst.common.project.facet.core.IFacetedProject;
 import org.eclipse.wst.common.project.facet.core.IProjectFacetVersion;
 import org.eclipse.wst.common.project.facet.core.ProjectFacetsManager;
 import org.eclipse.wst.server.core.IModule;
-import org.eclipse.wst.server.core.model.IModuleFile;
 import org.eclipse.wst.server.core.model.IModuleResource;
 import org.eclipse.wst.server.core.model.ModuleDelegate;
 import org.eclipse.wst.server.core.util.ModuleFile;
@@ -113,77 +110,15 @@ public class SlingContentModuleFactory extends ProjectModuleFactoryDelegate {
                 return EMPTY_MODULE_RESOURCES;
             }
 
-            syncFolder.accept(new IResourceVisitor() {
-                @Override
-                public boolean visit(IResource resource) throws CoreException {
-
-                    IPath relativePath = resource.getProjectRelativePath();
-
-                    IPath modulePath = relativePath.removeFirstSegments(syncFolder.getProjectRelativePath()
-                            .segmentCount()); // remove sync dir
-
-                    IModuleResource moduleFile = null;
-
-                    if (resource.getType() == IResource.FILE) {
-                        moduleFile = new ModuleFile((IFile) resource, resource.getName(), modulePath);
-                    } else if (resource.getType() == IResource.FOLDER) {
-                        moduleFile = new ModuleFolder((IFolder) resource, resource.getName(), modulePath);
-                    }
-
-                    if (moduleFile != null)
-                        resources.add(moduleFile);
-
-                    return true;
+            for (IResource resource : EclipseResources.collectInPublishOrder(syncFolder)) {
+                IPath modulePath = resource.getProjectRelativePath()
+                        .removeFirstSegments(syncFolder.getProjectRelativePath().segmentCount());
+                if (resource.getType() == IResource.FILE) {
+                    resources.add(new ModuleFile((IFile) resource, resource.getName(), modulePath));
+                } else if (resource.getType() == IResource.FOLDER) {
+                    resources.add(new ModuleFolder((IFolder) resource, resource.getName(), modulePath));
                 }
-            });
-
-            // sort files before folders in the same folder
-            // the reason is that we want to process .content.xml files before we
-            // descend down folders
-            Collections.sort(resources, new Comparator<IModuleResource>() {
-
-                @Override
-                public int compare(IModuleResource o1, IModuleResource o2) {
-
-                    IPath p1 = o1.getModuleRelativePath();
-                    IPath p2 = o2.getModuleRelativePath();
-
-                    // shorter paths first
-                    if (p1.segmentCount() != p2.segmentCount()) {
-                        return p1.segmentCount() - p2.segmentCount();
-                    }
-
-                    // special-case the situation where they share a parent
-                    // to implement the 'files before folders' logic
-
-                    if (p1.removeLastSegments(1).equals(p2.removeLastSegments(1))) {
-
-                        if (o1.getClass() != o2.getClass()) {
-                            if (o1 instanceof IModuleFile) {
-                                return -1; // files first
-                            } else {
-                                return 1;
-                            }
-                        }
-
-                        return p1.segment(p1.segmentCount() - 1).compareTo(p2.segment(p2.segmentCount() - 1));
-                    }
-
-                    // find the first different segment path and return that
-                    for (int i = 0; i < p1.segmentCount(); i++) {
-                        String s1 = p1.segment(i);
-                        String s2 = p2.segment(i);
-
-                        int res = s1.compareTo(s2);
-
-                        if (res != 0) {
-                            return res;
-                        }
-                    }
-
-                    throw new IllegalArgumentException("Could not sort " + o1 + " and " + o2);
-                }
-            });
+            }
 
             return resources.toArray(new IModuleResource[resources.size()]);
         }

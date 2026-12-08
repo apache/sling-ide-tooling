@@ -22,8 +22,10 @@ import static org.junit.Assert.assertNull;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 
 import javax.jcr.Credentials;
 import javax.jcr.Node;
@@ -59,13 +61,14 @@ public class FilteredContentDeploymentIT {
     private DefaultSyncCommandFactory factory;
     private FSWorkspaceProject project;
     private VltRepository repository;
+    private Path projectRoot;
 
     @Before
     public void setUp() throws Exception {
-        Path projectRoot = temporaryFolder.newFolder().toPath();
-        copyFixture("filter.xml", projectRoot.resolve("META-INF/vault/filter.xml"));
+        projectRoot = temporaryFolder.newFolder().toPath();
+        copyFixture("filtered-content/filter.xml", projectRoot.resolve("META-INF/vault/filter.xml"));
         String contentPath = "jcr_root/content/example/.content.xml";
-        copyFixture(contentPath, projectRoot.resolve(contentPath));
+        copyFixture("filtered-content/" + contentPath, projectRoot.resolve(contentPath));
 
         Slf4jLogger logger = new Slf4jLogger();
         VaultFsLocator locator = new VaultFsLocatorImpl();
@@ -94,11 +97,11 @@ public class FilteredContentDeploymentIT {
 
     private void copyFixture(String fixturePath, Path target) throws IOException {
         Files.createDirectories(target.getParent());
-        try (InputStream source = getClass().getResourceAsStream("filtered-content/" + fixturePath)) {
+        try (InputStream source = getClass().getResourceAsStream(fixturePath)) {
             if (source == null) {
                 throw new IOException("Missing test fixture: " + fixturePath);
             }
-            Files.copy(source, target);
+            Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -128,6 +131,30 @@ public class FilteredContentDeploymentIT {
         assertEquals("Server parent", parent.getProperty("jcr:title").getString());
         assertEquals("Published", parent.getNode("jcr:content").getProperty("jcr:title").getString());
         assertEquals("Server sibling", parent.getNode("sibling").getProperty("jcr:title").getString());
+    }
+
+    @Test
+    public void publishesExtendedFileFromMetadataWithItsBinary() throws Exception {
+        Path folder = projectRoot.resolve("jcr_root/content/example");
+        copyFixture("extended-file/filter.xml", projectRoot.resolve("META-INF/vault/filter.xml"));
+        Files.writeString(folder.resolve("file"), "primary file");
+        copyFixture("extended-file/file.content.xml", folder.resolve("file.dir/.content.xml"));
+        session.getNode("/content").addNode("example", "sling:Folder");
+        session.save();
+
+        var localFolder = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example"));
+        WorkspaceFile binary = localFolder.getFile(new WorkspacePath("file"));
+        WorkspaceFile contentXml = localFolder.getFile(new WorkspacePath("file.dir/.content.xml"));
+        // A manual export visits the primary file before it descends into the sidecar.
+        factory.newCommandForAddedOrUpdatedResource(repository, binary).execute().get();
+        factory.newCommandForAddedOrUpdatedResource(repository, contentXml).execute().get();
+        session.refresh(false);
+
+        Node content = session.getNode("/content/example/file/jcr:content");
+        assertEquals("text/plain", content.getProperty("jcr:mimeType").getString());
+        try (InputStream data = content.getProperty("jcr:data").getBinary().getStream()) {
+            assertEquals("primary file", new String(data.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 
     private void publish(boolean includeFolder) throws Exception {
