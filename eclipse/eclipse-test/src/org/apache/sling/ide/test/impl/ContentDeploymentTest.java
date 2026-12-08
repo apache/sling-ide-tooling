@@ -16,6 +16,7 @@
  */
 package org.apache.sling.ide.test.impl;
 
+import static org.apache.sling.ide.test.impl.helpers.IStatusIsOk.isOk;
 import static org.apache.sling.ide.test.impl.helpers.jcr.JcrMatchers.hasChildrenCount;
 import static org.apache.sling.ide.test.impl.helpers.jcr.JcrMatchers.hasFileContent;
 import static org.apache.sling.ide.test.impl.helpers.jcr.JcrMatchers.hasPath;
@@ -23,6 +24,7 @@ import static org.apache.sling.ide.test.impl.helpers.jcr.JcrMatchers.hasPrimaryT
 import static org.apache.sling.ide.test.impl.helpers.jcr.JcrMatchers.hasPropertyValue;
 import static org.hamcrest.CoreMatchers.allOf;
 import static org.hamcrest.CoreMatchers.nullValue;
+import static org.junit.Assert.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -45,8 +47,10 @@ import org.apache.sling.ide.test.impl.helpers.SlingWstServer;
 import org.apache.sling.ide.test.impl.helpers.TemporaryProject;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.wst.server.core.IServer;
 import org.hamcrest.Matcher;
 import org.junit.After;
 import org.junit.Rule;
@@ -277,6 +281,45 @@ public class ContentDeploymentTest {
                 return repo.getNode("/test/demo/nested/structure/hello.txt");
             }
         }, hasFileContent("hello, world"));
+    }
+
+    /**
+     * Validates that resources added while the server adapter is stopped are created along with their missing
+     * intermediate parents when the module is published after startup.
+     *
+     * @throws Exception
+     */
+    @Test
+    public void deployFileWithMissingParentWhenServerIsStopped() throws Exception {
+
+        // create faceted project
+        IProject contentProject = projectRule.getProject();
+
+        ProjectAdapter project = new ProjectAdapter(contentProject);
+        project.addNatures(JavaCore.NATURE_ID, "org.eclipse.wst.common.project.facet.core.nature");
+
+        // install content facet
+        project.installFacet("sling.content", "1.0");
+
+        // create filter.xml and the nested file while the server is stopped
+        project.createVltFilterWithRoots("/test");
+        project.createOrUpdateFile(Path.fromPortableString("jcr_root/test/demo/nested/structure/hello.txt"),
+                new ByteArrayInputStream("hello, world".getBytes()));
+
+        IServer server = wstServer.getServer();
+        new ServerAdapter(server).installModule(contentProject);
+
+        wstServer.waitForServerToStart();
+        assertThat("Publishing the content module", server.publish(IServer.PUBLISH_FULL, new NullProgressMonitor()),
+                isOk());
+
+        // verify that the file and its missing intermediate parents are created
+        RepositoryAccessor repo = new RepositoryAccessor(config);
+        Poller poller = new Poller();
+        assertThatNode(repo, poller, "/test/demo/nested/structure/hello.txt", hasFileContent("hello, world"));
+        assertThatNode(repo, poller, "/test/demo", hasPrimaryType("nt:folder"));
+        assertThatNode(repo, poller, "/test/demo/nested", hasPrimaryType("nt:folder"));
+        assertThatNode(repo, poller, "/test/demo/nested/structure", hasPrimaryType("nt:folder"));
     }
 
     @Test
