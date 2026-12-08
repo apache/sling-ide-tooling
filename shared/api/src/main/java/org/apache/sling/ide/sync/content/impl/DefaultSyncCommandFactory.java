@@ -24,6 +24,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
+import org.apache.sling.ide.filter.Filter;
 import org.apache.sling.ide.filter.FilterResult;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.serialization.SerializationKind;
@@ -105,7 +106,7 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory {
     @Override
     public Command<?> newCommandForAddedOrUpdatedResource(Repository repository, WorkspaceResource resource)
             throws IOException {
-        ResourceAndInfo rai = buildResourceAndInfo(resource, repository);
+        ResourceAndInfo rai = buildResourceAndInfo(resource, repository, true);
         
         if (rai == null) {
             return null;
@@ -185,6 +186,11 @@ localFile);
 
    @Override
    public ResourceAndInfo buildResourceAndInfo(WorkspaceResource resource, Repository repository) throws IOException {
+       return buildResourceAndInfo(resource, repository, false);
+   }
+
+   private ResourceAndInfo buildResourceAndInfo(WorkspaceResource resource, Repository repository,
+           boolean publishIncludedDescendants) throws IOException {
 
        if ( !resource.exists() ) {
            return null;
@@ -256,23 +262,29 @@ localFile);
        if ( resourceProxy == null )
            throw new RuntimeException("ResourceProxy is null for resource " + resource);
 
-       FilterResult filterResult = resource.getProject().getFilter().filter(resourceProxy.getPath());
-
-       switch (filterResult) {
-
-           case ALLOW:
-               return new ResourceAndInfo(resourceProxy, info);
-           case PREREQUISITE:
-               // never try to 'create' the root node, we assume it exists
-               if (!resourceProxy.getPath().equals("/")) {
-                   // we don't explicitly set the primary type, which will allow the the repository to choose the best
-                   // suited one ( typically nt:unstructured )
-                   return new ResourceAndInfo(new ResourceProxy(resourceProxy.getPath()), null, true);
-               }
-           case DENY: // falls through
-           default:
-               return null;
+       Filter filter = resource.getProject().getFilter();
+       FilterResult filterResult = filter.filter(resourceProxy.getPath());
+       if (filterResult == FilterResult.ALLOW) {
+           return new ResourceAndInfo(resourceProxy, info);
        }
+       if (publishIncludedDescendants && hasIncludedDescendant(resourceProxy, filter)) {
+           // Keep the aggregate so the transport can publish the included descendants and create missing ancestors.
+           return new ResourceAndInfo(resourceProxy, null);
+       }
+       if (filterResult == FilterResult.PREREQUISITE && !"/".equals(resourceProxy.getPath().asString())) {
+           // Let the repository choose the primary type for a prerequisite without included inline content.
+           return new ResourceAndInfo(new ResourceProxy(resourceProxy.getPath()), null, true);
+       }
+       return null;
+   }
+
+   private boolean hasIncludedDescendant(ResourceProxy resource, Filter filter) {
+       for (ResourceProxy child : resource.getCoveredChildren()) {
+           if (filter.filter(child.getPath()) == FilterResult.ALLOW || hasIncludedDescendant(child, filter)) {
+               return true;
+           }
+       }
+       return false;
    }
    
    private ResourceProxy buildResourceProxyForPlainFileOrFolder(WorkspaceResource changedResource, Repository repository)

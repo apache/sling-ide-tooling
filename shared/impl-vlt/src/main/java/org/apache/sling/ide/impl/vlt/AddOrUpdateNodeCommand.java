@@ -53,6 +53,7 @@ import javax.jcr.nodetype.NodeType;
 import javax.jcr.nodetype.PropertyDefinition;
 
 import org.apache.jackrabbit.vault.util.JcrConstants;
+import org.apache.sling.ide.filter.Filter;
 import org.apache.sling.ide.filter.FilterResult;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
@@ -80,14 +81,39 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
     @Override
     protected Void execute0(Session session) throws RepositoryException, IOException {
 
-        update(resource, session);
+        Set<RepositoryPath> requiredAncestors = new HashSet<>();
+        if (context.filter() != null) {
+            collectRequiredAncestors(resource, requiredAncestors);
+        }
+        update(resource, session, requiredAncestors);
         return null;
     }
 
-    private void update(ResourceProxy resource, Session session) throws RepositoryException, IOException {
+    private boolean collectRequiredAncestors(ResourceProxy resource, Set<RepositoryPath> requiredAncestors) {
+        boolean hasIncludedDescendant = false;
+        for (ResourceProxy child : resource.getCoveredChildren()) {
+            hasIncludedDescendant |= collectRequiredAncestors(child, requiredAncestors);
+        }
+        if (hasIncludedDescendant) {
+            requiredAncestors.add(resource.getPath());
+        }
+        return hasIncludedDescendant || isIncluded(resource.getPath());
+    }
+
+    private void update(ResourceProxy resource, Session session, Set<RepositoryPath> requiredAncestors)
+            throws RepositoryException, IOException {
+
+        boolean included = isIncluded(resource.getPath());
+        boolean createOnly = getFlags().contains(CommandExecutionFlag.CREATE_ONLY_WHEN_MISSING);
+        if (!included && !createOnly && !requiredAncestors.contains(resource.getPath())) {
+            return;
+        }
 
         String path = resource.getPath().asString();
         boolean nodeExists = session.nodeExists(path);
+        if (nodeExists && createOnly) {
+            return;
+        }
 
         Node node;
         if (nodeExists) {
@@ -103,16 +129,22 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         	}
         }
 
-        if (nodeExists && getFlags().contains(CommandExecutionFlag.CREATE_ONLY_WHEN_MISSING)) {
-            return;
+        // An uncovered ancestor supplies metadata only when it needs to be created.
+        if (included || !nodeExists) {
+            updateNode(node, resource);
         }
-
-        updateNode(node, resource);
-        processDeletedNodes(node, resource);
+        if (included) {
+            processDeletedNodes(node, resource);
+        }
 
         for (ResourceProxy child : resource.getCoveredChildren()) {
-            update(child, session);
+            update(child, session, requiredAncestors);
         }
+    }
+
+    private boolean isIncluded(RepositoryPath path) {
+        Filter filter = context.filter();
+        return filter == null || filter.filter(path) == FilterResult.ALLOW;
     }
 
     private void processDeletedNodes(Node node, ResourceProxy resource2) throws RepositoryException {
@@ -138,16 +170,14 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
             RepositoryPath childRepositoryPath = new RepositoryPath(child.getPath());
             
             if (resourceChildrenPaths.containsKey(childRepositoryPath)) {
-                // only descend for reordering when the child node is covered ; otherwise we
-                // don't have enough information
-                if (resource2.covers(childRepositoryPath)) {
+                // Do not alter the children of an excluded ancestor or of a separate aggregate.
+                if (isIncluded(childRepositoryPath) && resource2.covers(childRepositoryPath)) {
                     processDeletedNodes(child, resourceChildrenPaths.get(childRepositoryPath));
                 }
                 continue;
             }
 
-            if ( context.filter() != null 
-                    && context.filter(). filter(new RepositoryPath(child.getPath())) == FilterResult.DENY ) {
+            if (!isIncluded(childRepositoryPath)) {
                 getLogger().trace("Not deleting node at {0} since it is not included in the filter", child.getPath());
                 continue;
             }
