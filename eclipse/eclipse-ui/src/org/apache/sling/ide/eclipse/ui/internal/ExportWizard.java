@@ -18,12 +18,14 @@ package org.apache.sling.ide.eclipse.ui.internal;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.util.List;
 
 import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.ServerUtil;
 import org.apache.sling.ide.eclipse.ui.WhitelabelSupport;
 import org.apache.sling.ide.sync.content.SyncCommandFactory;
-import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches;
+import org.apache.sling.ide.transport.CommandBatches.PlannedBatch;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.Result;
 import org.eclipse.core.resources.IResource;
@@ -77,14 +79,13 @@ public class ExportWizard extends Wizard {
                     });
 
                     try {
-
-                        for (IResource resource : EclipseResources.collectInPublishOrder(syncStartPoint)) {
-                            Command<?> command = factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
-                                    EclipseResources.create(resource));
-                            if (command == null) {
-                                continue;
-                            }
-                            Result<?> result = command.execute();
+                        List<PlannedBatch> batches = CommandBatches.plan(EclipseResources.collectInPublishOrder(syncStartPoint),
+                                resource -> factory.describeAddedOrUpdatedResource(selectedServer[0],
+                                        EclipseResources.create(resource)),
+                                resource -> factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
+                                        EclipseResources.create(resource)));
+                        for (PlannedBatch batch : batches) {
+                            Result<?> result = selectedServer[0].newBatchCommand(batch.prepare()).execute();
                             if (!result.isSuccess()) {
                                 throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
                                         "Failed exporting: " + result.toString()));

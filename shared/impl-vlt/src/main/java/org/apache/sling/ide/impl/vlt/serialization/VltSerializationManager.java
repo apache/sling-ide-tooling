@@ -219,4 +219,15 @@ public class VltSerializationManager implements SerializationManager {
             throw new IOException(e);
         }
     }
+
+    /** {@inheritDoc} */
+    @Override
+    public ResourceProxy readSerializationStructure(WorkspaceFile file) throws IOException {
+        if (file == null || !file.exists()) {
+            return null;
+        }
+        try (InputStream input = file.getContents()) {
+            return DocViewStructure.read(getRepositoryPath(file.getPathRelativeToSyncDir()), input);
+        }
+    }
 }

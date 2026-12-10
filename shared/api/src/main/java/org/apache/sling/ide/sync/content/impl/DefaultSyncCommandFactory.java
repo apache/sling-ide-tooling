@@ -37,6 +37,7 @@ import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.WorkspaceProject;
 import org.apache.sling.ide.sync.content.WorkspaceResource;
 import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches.Descriptor;
 import org.apache.sling.ide.transport.CommandContext;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.RepositoryException;
@@ -93,7 +94,8 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory {
         WorkspaceFile serializationFile = serializationManager.getSerializationFile(resource,
                 SerializationKind.FOLDER);
         
-        ResourceProxy coveringParentData = findSerializationDataFromCoveringParent(resource, resourceLocalPath, serializationFile.getLocalPath());
+        ResourceProxy coveringParentData = findSerializationDataFromCoveringParent(resource, resourceLocalPath,
+                serializationFile.getLocalPath(), serializationManager::readSerializationData);
         if (coveringParentData != null) {
             logger.trace("Found covering resource data ( repository path = {0} ) for resource at {1},  skipping deletion and performing an update instead",
                             coveringParentData.getPath(), resource.getLocalPath());
@@ -107,7 +109,20 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory {
     @Override
     public Command<?> newCommandForAddedOrUpdatedResource(Repository repository, WorkspaceResource resource)
             throws IOException {
-        ResourceAndInfo rai = buildResourceAndInfo(resource, repository, true);
+        return newUpdateCommand(repository, resource, buildResourceAndInfo(resource, repository, true, ReadMode.CONTENT));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Descriptor describeAddedOrUpdatedResource(Repository repository, WorkspaceResource resource)
+            throws IOException {
+        Command<?> command = newUpdateCommand(repository, resource,
+                buildResourceAndInfo(resource, repository, true, ReadMode.STRUCTURE));
+        return command == null ? null : new Descriptor(command);
+    }
+
+    private Command<?> newUpdateCommand(Repository repository, WorkspaceResource resource, ResourceAndInfo rai)
+            throws IOException {
         
         if (rai == null) {
             return null;
@@ -124,7 +139,8 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory {
     }
 
    private ResourceProxy findSerializationDataFromCoveringParent(WorkspaceResource localFile,
-           WorkspacePath resourceLocalPath, WorkspacePath serializationFilePath) throws IOException {
+           WorkspacePath resourceLocalPath, WorkspacePath serializationFilePath, SerializationReader reader)
+           throws IOException {
 
        logger.trace("Found plain nt:folder candidate at {0}, trying to find a covering resource for it",
 localFile);
@@ -163,7 +179,7 @@ localFile);
                    continue;
                }
                
-               ResourceProxy serializationData = serializationManager.readSerializationData( possibleSerializationFile);
+               ResourceProxy serializationData = reader.read(possibleSerializationFile);
 
                RepositoryPath repositoryPath = serializationManager.getRepositoryPath(resourceLocalPath);
                RepositoryPath potentialPath = serializationData.getPath();
@@ -187,11 +203,11 @@ localFile);
 
    @Override
    public ResourceAndInfo buildResourceAndInfo(WorkspaceResource resource, Repository repository) throws IOException {
-       return buildResourceAndInfo(resource, repository, false);
+       return buildResourceAndInfo(resource, repository, false, ReadMode.CONTENT);
    }
 
    private ResourceAndInfo buildResourceAndInfo(WorkspaceResource resource, Repository repository,
-           boolean publishIncludedDescendants) throws IOException {
+           boolean publishIncludedDescendants, ReadMode mode) throws IOException {
 
        if ( !resource.exists() ) {
            return null;
@@ -214,10 +230,15 @@ localFile);
        logger.trace("For {0} built fileInfo {1}", resource, info);
 
        ResourceProxy resourceProxy = null;
+       SerializationReader reader = mode == ReadMode.STRUCTURE ? serializationManager::readSerializationStructure
+               : serializationManager::readSerializationData;
 
        if (info != null && serializationManager.isSerializationFile((WorkspaceFile) resource)) {
-           resourceProxy = serializationManager.readSerializationData(info);
-           normaliseResourceChildren(info, resourceProxy, repository);
+           resourceProxy = reader.read(info);
+           // Normalization adjusts uncovered children; grouping only needs inline coverage.
+           if (mode == ReadMode.CONTENT) {
+               normaliseResourceChildren(info, resourceProxy, repository);
+           }
 
            // Extended FileVault aggregates store the binary beside the .dir metadata directory.
            String primaryType = (String) resourceProxy.getProperties().get(Repository.JCR_PRIMARY_TYPE);
@@ -250,7 +271,7 @@ localFile);
                }
            }
 
-           resourceProxy = buildResourceProxyForPlainFileOrFolder(resource, repository);
+           resourceProxy = buildResourceProxyForPlainFileOrFolder(resource, repository, reader, mode);
        }
        
        if ( resourceProxy == null )
@@ -281,8 +302,8 @@ localFile);
        return false;
    }
    
-   private ResourceProxy buildResourceProxyForPlainFileOrFolder(WorkspaceResource changedResource, Repository repository)
-           throws IOException {
+   private ResourceProxy buildResourceProxyForPlainFileOrFolder(WorkspaceResource changedResource, Repository repository,
+           SerializationReader reader, ReadMode mode) throws IOException {
 
        SerializationKind serializationKind;
        String fallbackNodeType;
@@ -300,7 +321,7 @@ localFile);
 
        if (!serializationResource.exists() && changedResource instanceof WorkspaceDirectory) {
            ResourceProxy dataFromCoveringParent = findSerializationDataFromCoveringParent(changedResource,
-                   resourceLocation, serializationResource.getLocalPath());
+                   resourceLocation, serializationResource.getLocalPath(), reader);
 
            if (dataFromCoveringParent != null) {
                return dataFromCoveringParent;
@@ -308,20 +329,26 @@ localFile);
            
        }
 
-       return buildResourceProxy(resourceLocation, serializationResource, fallbackNodeType, repository);
-   }
-   
-   private ResourceProxy buildResourceProxy(WorkspacePath resourceLocation, WorkspaceFile serializationFile,
-           String fallbackPrimaryType, Repository repository) throws IOException {
-       if (serializationFile.exists()) {
-           ResourceProxy resourceProxy = serializationManager.readSerializationData(serializationFile);
-           normaliseResourceChildren(serializationFile, resourceProxy, repository);
+       if (serializationResource.exists()) {
+           ResourceProxy resourceProxy = reader.read(serializationResource);
+           if (mode == ReadMode.CONTENT) {
+               normaliseResourceChildren(serializationResource, resourceProxy, repository);
+           }
 
            return resourceProxy;
        }
 
        return new ResourceProxy(serializationManager.getRepositoryPath(resourceLocation), Collections.singletonMap(
-               Repository.JCR_PRIMARY_TYPE, (Object) fallbackPrimaryType));
+               Repository.JCR_PRIMARY_TYPE, (Object) fallbackNodeType));
+   }
+
+   private enum ReadMode {
+       STRUCTURE, CONTENT
+   }
+
+   @FunctionalInterface
+   private interface SerializationReader {
+       ResourceProxy read(WorkspaceFile file) throws IOException;
    }
    
    /**

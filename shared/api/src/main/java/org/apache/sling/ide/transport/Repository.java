@@ -16,6 +16,8 @@
  */
 package org.apache.sling.ide.transport;
 
+import java.util.List;
+
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 
 public interface Repository {
@@ -107,6 +109,21 @@ public interface Repository {
     Command<Void> newReorderChildNodesCommand(ResourceProxy resourceProxy);
 	
     Command<Void> newDeleteNodeCommand(RepositoryPath path);
+
+    /**
+     * Stages a caller-selected group in one session and saves only after every command succeeds.
+     *
+     * <p>Commands must have been created by this repository. Failed execution discards all pending
+     * changes in this group; previously committed groups are unaffected.</p>
+     *
+     * @param commands commands in execution order, must not be null or contain nulls
+     * @return a command which commits the complete group or reports its failure
+     * @throws IllegalArgumentException if a command belongs to another repository or execution context
+     * @throws UnsupportedOperationException if this implementation does not support atomic batches
+     */
+    default Command<Void> newBatchCommand(List<Command<?>> commands) {
+        throw new UnsupportedOperationException("This repository does not support atomic command batches");
+    }
  
     /**
      * Retrieves information about the resource located at <tt>path</tt> and its direct descendants

@@ -40,6 +40,7 @@ import org.apache.sling.ide.serialization.SerializationException;
 import org.apache.sling.ide.sync.content.SyncCommandFactory;
 import org.apache.sling.ide.transport.Batcher;
 import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.RepositoryInfo;
 import org.apache.sling.ide.transport.RepositoryPath;
@@ -479,7 +480,7 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
             enqueue(batcher, reorderChildNodesCommand(repository, resource));
         }
 
-        execute(batcher);
+        execute(repository, batcher);
 
         // set state to published
         super.publishModule(kind, deltaKind, module, monitor);
@@ -487,14 +488,15 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
 //        setServerPublishState(IServer.PUBLISH_STATE_NONE);
 	}
 
-    private void execute(Batcher batcher) throws CoreException {
-        for ( Command<?> command : batcher.get()) {
+    private void execute(Repository repository, Batcher batcher) throws CoreException {
+        for (List<Command<?>> commands : CommandBatches.group(batcher.get())) {
+            Command<Void> command = repository.newBatchCommand(commands);
             Result<?> result = command.execute();
     
             if (!result.isSuccess()) {
                 // TODO - proper error logging
-                throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID, "Failed publishing path="
-                        + command.getPath() + ", result=" + result.toString()));
+                throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
+                        "Failed publishing: " + result.toString()));
             }
         }
     }

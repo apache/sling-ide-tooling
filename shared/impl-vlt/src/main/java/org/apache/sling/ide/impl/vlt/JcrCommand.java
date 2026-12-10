@@ -18,13 +18,14 @@ package org.apache.sling.ide.impl.vlt;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import javax.jcr.Credentials;
-import javax.jcr.LoginException;
 import javax.jcr.Node;
 import javax.jcr.NodeIterator;
 import javax.jcr.Property;
@@ -33,6 +34,7 @@ import javax.jcr.Repository;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
+import org.apache.jackrabbit.spi.QValue;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.transport.Command;
 import org.apache.sling.ide.transport.Repository.CommandExecutionFlag;
@@ -63,27 +65,76 @@ public abstract class JcrCommand<T> implements Command<T> {
     public Result<T> execute() {
 
         Session session = null;
+        List<QValue> binaries = new ArrayList<>();
         try {
             session = repository.login(credentials);
 
-            T result = execute0(session);
+            T result = stage(new Execution(session, binaries));
 
+            // Publish only after staging succeeds; never expose partially staged asset content.
             session.save();
 
             return JcrResult.success(result);
-        } catch (LoginException e) {
-            return JcrResult.failure(e);
-        } catch (RepositoryException e) {
-            return JcrResult.failure(e);
-        } catch (IOException e) {
-            return JcrResult.failure(e);
+        } catch (RepositoryException | IOException e) {
+            return failure(e);
         } finally {
-            if (session != null)
-                session.logout();
+            try {
+                if (session != null) {
+                    // Logout discards transient changes if staging or saving failed.
+                    session.logout();
+                }
+            } finally {
+                binaries.forEach(QValue::discard);
+            }
         }
     }
 
-    protected abstract T execute0(Session session) throws RepositoryException, IOException;
+    Result<T> failure(Exception cause) {
+        return JcrResult.failure(cause);
+    }
+
+    /**
+     * Stages work in a caller-owned session without saving or logging out.
+     */
+    protected T stage(Execution execution) throws RepositoryException, IOException {
+        return execute0(execution.session);
+    }
+
+    protected T execute0(Session session) throws RepositoryException, IOException {
+        throw new UnsupportedOperationException("Command must implement staging: " + getClass().getName());
+    }
+
+    protected static final class Execution {
+        final Session session;
+        final List<QValue> binaries;
+
+        private Execution(Session session, List<QValue> binaries) {
+            this.session = session;
+            this.binaries = binaries;
+        }
+    }
+
+    boolean uses(Repository repository, Credentials credentials) {
+        return this.repository == repository && this.credentials == credentials;
+    }
+
+    /**
+     * Groups file and metadata commands under the node owning their outermost jcr:content.
+     *
+     * @return the content aggregate root, or {@code null} for commands outside an aggregate
+     */
+    @Override
+    public RepositoryPath getBatchRoot() {
+        if (path == null) {
+            return null;
+        }
+        String value = path.asString();
+        int content = value.indexOf("/jcr:content/");
+        if (content < 0 && value.endsWith("/jcr:content")) {
+            content = value.length() - "/jcr:content".length();
+        }
+        return content < 0 ? null : new RepositoryPath(content == 0 ? "/" : value.substring(0, content));
+    }
 
     @Override
     public RepositoryPath getPath() {
