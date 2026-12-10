@@ -24,6 +24,7 @@ import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.ServerUtil;
 import org.apache.sling.ide.eclipse.ui.WhitelabelSupport;
 import org.apache.sling.ide.sync.content.SyncCommandFactory;
+import org.apache.sling.ide.transport.Command;
 import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.CommandBatches.PlannedBatch;
 import org.apache.sling.ide.transport.Repository;
@@ -85,13 +86,16 @@ public class ExportWizard extends Wizard {
                                 resource -> factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
                                         EclipseResources.create(resource)));
                         for (PlannedBatch batch : batches) {
-                            Result<?> result = selectedServer[0].newBatchCommand(batch.prepare()).execute();
+                            List<Command<?>> commands = batch.prepare();
+                            Command<?> command = commands.size() == 1
+                                    ? commands.get(0) : selectedServer[0].newBatchCommand(commands);
+                            Result<?> result = command.execute();
                             if (!result.isSuccess()) {
                                 throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
-                                        "Failed exporting: " + result.toString()));
+                                        "Failed exporting path=" + command.getPath() + ", result=" + result));
                             }
                         }
-                    } catch (IOException e) {
+                    } catch (IOException | IllegalArgumentException | UnsupportedOperationException e) {
                         throw new InvocationTargetException(new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
                                 "Failed exporting: " + e.getMessage(), e)));
                     } catch (CoreException e) {

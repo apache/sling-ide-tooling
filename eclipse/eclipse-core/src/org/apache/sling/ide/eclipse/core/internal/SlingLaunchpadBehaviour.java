@@ -489,15 +489,19 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
 	}
 
     private void publishBatches(Repository repository, Batcher batcher) throws CoreException {
-        for (List<Command<?>> commands : CommandBatches.group(batcher.get())) {
-            Command<Void> command = repository.newBatchCommand(commands);
-            Result<?> result = command.execute();
-    
-            if (!result.isSuccess()) {
-                // TODO - proper error logging
-                throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
-                        "Failed publishing: " + result.toString()));
+        try {
+            for (List<Command<?>> commands : CommandBatches.group(batcher.get())) {
+                // A single command does not require repository support for batching.
+                Command<?> command = commands.size() == 1 ? commands.get(0) : repository.newBatchCommand(commands);
+                Result<?> result = command.execute();
+
+                if (!result.isSuccess()) {
+                    throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
+                            "Failed publishing path=" + command.getPath() + ", result=" + result));
+                }
             }
+        } catch (IllegalArgumentException | UnsupportedOperationException e) {
+            throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID, "Failed publishing: " + e.getMessage(), e));
         }
     }
 
