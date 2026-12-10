@@ -114,7 +114,7 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory {
 
     /** {@inheritDoc} */
     @Override
-    public Descriptor describeAddedOrUpdatedResource(Repository repository, WorkspaceResource resource)
+    public Descriptor describeAddOrUpdate(Repository repository, WorkspaceResource resource)
             throws IOException {
         Command<?> command = newUpdateCommand(repository, resource,
                 buildResourceAndInfo(resource, repository, true, ReadMode.STRUCTURE));

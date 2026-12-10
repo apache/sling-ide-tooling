@@ -41,7 +41,7 @@ final class JcrBatchCommand extends JcrCommand<Void> {
         Objects.requireNonNull(commands, "commands");
         this.commands = new ArrayList<>(commands.size());
         for (Command<?> command : commands) {
-            if (!(command instanceof JcrCommand<?>) || !((JcrCommand<?>) command).uses(repository, credentials)) {
+            if (!(command instanceof JcrCommand<?>) || !((JcrCommand<?>) command).usesSameLogin(repository, credentials)) {
                 throw new IllegalArgumentException("Cannot batch command from another repository or execution context: "
                         + (command == null ? "null" : command.getPath()));
             }

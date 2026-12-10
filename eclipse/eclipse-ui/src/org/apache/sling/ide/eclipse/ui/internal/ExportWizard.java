@@ -80,12 +80,12 @@ public class ExportWizard extends Wizard {
 
                     try {
                         List<PlannedBatch> batches = CommandBatches.plan(EclipseResources.collectInPublishOrder(syncStartPoint),
-                                resource -> factory.describeAddedOrUpdatedResource(selectedServer[0],
+                                resource -> factory.describeAddOrUpdate(selectedServer[0],
                                         EclipseResources.create(resource)),
                                 resource -> factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
                                         EclipseResources.create(resource)));
                         for (PlannedBatch batch : batches) {
-                            Result<?> result = selectedServer[0].newBatchCommand(batch.prepare()).execute();
+                            Result<?> result = selectedServer[0].newAtomicBatchCommand(batch.prepare()).execute();
                             if (!result.isSuccess()) {
                                 throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
                                         "Failed exporting: " + result.toString()));

@@ -95,15 +95,25 @@ public abstract class JcrCommand<T> implements Command<T> {
 
     /**
      * Stages work in a caller-owned session without saving or logging out.
+     *
+     * @param execution the session and resources shared by this commit
+     * @return the command result, before the caller commits
+     * @throws RepositoryException if the repository rejects the operation
+     * @throws IOException if command input cannot be read
      */
     protected T stage(Execution execution) throws RepositoryException, IOException {
         return execute0(execution.session);
     }
 
+    /**
+     * Stages work for commands that need only the session, not commit-scoped resources.
+     * Implement this method or {@link #stage(Execution)}, but never save or log out here.
+     */
     protected T execute0(Session session) throws RepositoryException, IOException {
         throw new UnsupportedOperationException("Command must implement staging: " + getClass().getName());
     }
 
+    /** Carries the shared session and tracks binary values until the commit attempt ends. */
     protected static final class Execution {
         final Session session;
         final List<QValue> binaries;
@@ -114,7 +124,8 @@ public abstract class JcrCommand<T> implements Command<T> {
         }
     }
 
-    boolean uses(Repository repository, Credentials credentials) {
+    /** Checks identity so only commands from the same repository and login context can share a session. */
+    boolean usesSameLogin(Repository repository, Credentials credentials) {
         return this.repository == repository && this.credentials == credentials;
     }
 

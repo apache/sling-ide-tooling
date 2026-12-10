@@ -99,7 +99,7 @@ public class FilteredContentDeploymentIT {
             }
 
             @Override
-            public Command<Void> newBatchCommand(List<Command<?>> commands) {
+            public Command<Void> newAtomicBatchCommand(List<Command<?>> commands) {
                 return new JcrBatchCommand(jcrRepository, credentials, commands, logger);
             }
         };
@@ -161,11 +161,11 @@ public class FilteredContentDeploymentIT {
         WorkspaceFile contentXml = localFolder.getFile(new WorkspacePath("file.dir/.content.xml"));
         // A manual export visits the primary file before it descends into the sidecar.
         List<CommandBatches.PlannedBatch> batches = CommandBatches.plan(List.of(binary, contentXml),
-                file -> factory.describeAddedOrUpdatedResource(repository, file),
+                file -> factory.describeAddOrUpdate(repository, file),
                 file -> factory.newCommandForAddedOrUpdatedResource(repository, file));
         assertEquals(0, fullReads);
         for (CommandBatches.PlannedBatch batch : batches) {
-            repository.newBatchCommand(batch.prepare()).execute().get();
+            repository.newAtomicBatchCommand(batch.prepare()).execute().get();
         }
         session.refresh(false);
 
@@ -195,13 +195,13 @@ public class FilteredContentDeploymentIT {
                 asset.getFile(new WorkspacePath("_jcr_content/renditions/original")),
                 asset.getFile(new WorkspacePath("_jcr_content/renditions/web")));
         List<CommandBatches.PlannedBatch> groups = CommandBatches.plan(files,
-                file -> factory.describeAddedOrUpdatedResource(repository, file),
+                file -> factory.describeAddOrUpdate(repository, file),
                 file -> factory.newCommandForAddedOrUpdatedResource(repository, file));
         assertEquals(1, groups.size());
         assertEquals(0, fullReads);
 
         // Preparation also verifies that discovery agrees with the full parser about inline coverage.
-        repository.newBatchCommand(groups.get(0).prepare()).execute().get();
+        repository.newAtomicBatchCommand(groups.get(0).prepare()).execute().get();
         assertEquals(1, fullReads);
 
         session.refresh(false);

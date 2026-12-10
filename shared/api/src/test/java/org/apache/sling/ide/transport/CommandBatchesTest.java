@@ -239,7 +239,7 @@ public class CommandBatchesTest {
 
         /** {@inheritDoc} */
         @Override
-        public Set<RepositoryPath> getBatchCoverage() {
+        public Set<RepositoryPath> getInlineWritePaths() {
             return coverage;
         }
     }

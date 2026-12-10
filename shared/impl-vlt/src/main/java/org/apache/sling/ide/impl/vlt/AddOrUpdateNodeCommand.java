@@ -99,14 +99,12 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         if (root != null) {
             return root;
         }
-        return getBatchCoverage().contains(getPath().addChild(JCR_CONTENT)) ? getPath() : null;
+        return getInlineWritePaths().contains(getPath().addChild(JCR_CONTENT)) ? getPath() : null;
     }
 
-    /**
-     * @return inline paths that this update can write under the workspace filter
-     */
+    /** {@inheritDoc} */
     @Override
-    public Set<RepositoryPath> getBatchCoverage() {
+    public Set<RepositoryPath> getInlineWritePaths() {
         if (getFlags().contains(CommandExecutionFlag.CREATE_ONLY_WHEN_MISSING)) {
             return Set.of();
         }

@@ -480,7 +480,7 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
             enqueue(batcher, reorderChildNodesCommand(repository, resource));
         }
 
-        execute(repository, batcher);
+        publishBatches(repository, batcher);
 
         // set state to published
         super.publishModule(kind, deltaKind, module, monitor);
@@ -488,9 +488,9 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
 //        setServerPublishState(IServer.PUBLISH_STATE_NONE);
 	}
 
-    private void execute(Repository repository, Batcher batcher) throws CoreException {
+    private void publishBatches(Repository repository, Batcher batcher) throws CoreException {
         for (List<Command<?>> commands : CommandBatches.group(batcher.get())) {
-            Command<Void> command = repository.newBatchCommand(commands);
+            Command<Void> command = repository.newAtomicBatchCommand(commands);
             Result<?> result = command.execute();
     
             if (!result.isSuccess()) {

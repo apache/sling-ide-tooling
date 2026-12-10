@@ -38,14 +38,14 @@ public final class CommandBatches {
     }
 
     /**
-     * Keeps ancestor creation ahead of content groups and ancestor reordering after them.
+     * Groups commands into atomic publication units and orders them by dependency.
      *
      * <p>A root claims its own node and its {@code jcr:content} subtree, not
      * unrelated descendants. Inline writes can join groups they actually touch.</p>
      *
      * @param commands publication commands in preferred execution order, must not be null or contain nulls
      * @return independently committable groups, with an empty list for an empty publication
-     * @throws IllegalArgumentException if a requested batch root does not contain its command
+     * @throws IllegalArgumentException if a batch root does not contain its command or dependencies cycle
      */
     public static List<List<Command<?>>> group(List<Command<?>> commands) {
         Objects.requireNonNull(commands, "commands");
@@ -68,6 +68,7 @@ public final class CommandBatches {
      * @param <S> source handle type
      * @return batches that each prepare only their own commands on demand
      * @throws IOException if discovery fails
+     * @throws IllegalArgumentException if a batch root does not contain its command or dependencies cycle
      */
     public static <S> List<PlannedBatch> plan(List<S> sources, DescriptorFactory<S> discovery, CommandFactory<S> factory)
             throws IOException {
@@ -95,7 +96,7 @@ public final class CommandBatches {
             // A workspace edit can change which writes must commit together after planning.
             if (command == null || !Objects.equals(entry.path, command.getPath())
                     || !Objects.equals(entry.root, command.getBatchRoot()) || entry.kind != command.getKind()
-                    || !entry.coverage.equals(command.getBatchCoverage())) {
+                    || !entry.coverage.equals(command.getInlineWritePaths())) {
                 throw new IOException("Publication plan changed for " + entry.path + "; retry the export");
             }
             commands.add(command);
@@ -197,7 +198,7 @@ public final class CommandBatches {
         Set<Group<S>> finished = new HashSet<>();
         // Keep first-seen order, pulling forward only a group's unmet dependencies.
         for (Group<S> group : ordered) {
-            append(group, visiting, finished, result);
+            appendInDependencyOrder(group, visiting, finished, result);
         }
         return result;
     }
@@ -222,7 +223,7 @@ public final class CommandBatches {
         return group;
     }
 
-    private static <S> void append(Group<S> group, Set<Group<S>> visiting, Set<Group<S>> finished,
+    private static <S> void appendInDependencyOrder(Group<S> group, Set<Group<S>> visiting, Set<Group<S>> finished,
             List<List<Entry<S>>> result) {
         if (finished.contains(group)) {
             return;
@@ -231,7 +232,7 @@ public final class CommandBatches {
             throw new IllegalArgumentException("Cyclic publication dependencies at " + group.entries.get(0).path);
         }
         for (Group<S> dependency : group.dependencies) {
-            append(dependency, visiting, finished, result);
+            appendInDependencyOrder(dependency, visiting, finished, result);
         }
         visiting.remove(group);
         finished.add(group);
@@ -263,6 +264,8 @@ public final class CommandBatches {
     @FunctionalInterface
     public interface DescriptorFactory<S> {
         /**
+         * Inspects a source without publishing it.
+         *
          * @param source the resource to inspect
          * @return its grouping metadata, or null if it should be skipped
          * @throws IOException if the resource cannot be inspected
@@ -277,12 +280,17 @@ public final class CommandBatches {
         private final Command.Kind kind;
         private final Set<RepositoryPath> coverage;
 
+        /**
+         * Captures the command's grouping hints without retaining its payload.
+         *
+         * @param command the command to describe, must not be null
+         */
         public Descriptor(Command<?> command) {
             Objects.requireNonNull(command, "command");
             path = command.getPath();
             root = command.getBatchRoot();
             kind = command.getKind();
-            coverage = Set.copyOf(command.getBatchCoverage());
+            coverage = Set.copyOf(command.getInlineWritePaths());
         }
     }
 

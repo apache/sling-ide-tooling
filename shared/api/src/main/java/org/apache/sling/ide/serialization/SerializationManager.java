@@ -78,7 +78,7 @@ public interface SerializationManager {
 
     /**
      * Reads the node paths and property presence used to determine inline coverage.
-     * Property values in the returned tree are not suitable for publication.
+     * The returned tree is for inspection only; use {@link #readSerializationData(WorkspaceFile)} to publish.
      *
      * @param serializationFile the file to inspect
      * @return the serialization structure, or null if the file does not exist

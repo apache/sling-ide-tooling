@@ -104,7 +104,7 @@ public class VltRepository implements Repository {
      * {@inheritDoc}
      */
     @Override
-    public Command<Void> newBatchCommand(List<Command<?>> commands) {
+    public Command<Void> newAtomicBatchCommand(List<Command<?>> commands) {
         return new JcrBatchCommand(jcrRepo, credentials, commands, logger);
     }
 

@@ -39,6 +39,7 @@ final class DavExWrites {
     private DavExWrites() {
     }
 
+    /** Stages the type change and makes it visible to subsequent client-side checks. */
     static void setPrimaryType(Node node, String primaryType) throws RepositoryException {
         node.setPrimaryType(primaryType);
         Session session = node.getSession();
@@ -52,6 +53,9 @@ final class DavExWrites {
         }
     }
 
+    /**
+     * Stages a binary property. Registers DAVEx values for disposal after the commit attempt.
+     */
     static void setBinary(Node node, String property, InputStream input, List<QValue> binaries)
             throws IOException, RepositoryException {
         Session session = node.getSession();

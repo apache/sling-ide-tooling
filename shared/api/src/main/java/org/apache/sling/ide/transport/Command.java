@@ -51,11 +51,11 @@ public interface Command<T> {
     }
 
     /**
-     * Identifies additional nodes written inline with this command.
+     * Identifies additional nodes this command may write as part of its own payload.
      *
-     * @return exact covered paths, excluding the command's own path
+     * @return non-null set of exact repository paths, excluding {@link #getPath()}
      */
-    default Set<RepositoryPath> getBatchCoverage() {
+    default Set<RepositoryPath> getInlineWritePaths() {
         return Set.of();
     }
 }
