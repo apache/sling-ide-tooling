@@ -99,7 +99,7 @@ public class FilteredContentDeploymentIT {
             }
 
             @Override
-            public Command<Void> newAtomicBatchCommand(List<Command<?>> commands) {
+            public Command<Void> newBatchCommand(List<Command<?>> commands) {
                 return new JcrBatchCommand(jcrRepository, credentials, commands, logger);
             }
         };
@@ -165,7 +165,7 @@ public class FilteredContentDeploymentIT {
                 file -> factory.newCommandForAddedOrUpdatedResource(repository, file));
         assertEquals(0, fullReads);
         for (CommandBatches.PlannedBatch batch : batches) {
-            repository.newAtomicBatchCommand(batch.prepare()).execute().get();
+            repository.newBatchCommand(batch.prepare()).execute().get();
         }
         session.refresh(false);
 
@@ -201,7 +201,7 @@ public class FilteredContentDeploymentIT {
         assertEquals(0, fullReads);
 
         // Preparation also verifies that discovery agrees with the full parser about inline coverage.
-        repository.newAtomicBatchCommand(groups.get(0).prepare()).execute().get();
+        repository.newBatchCommand(groups.get(0).prepare()).execute().get();
         assertEquals(1, fullReads);
 
         session.refresh(false);

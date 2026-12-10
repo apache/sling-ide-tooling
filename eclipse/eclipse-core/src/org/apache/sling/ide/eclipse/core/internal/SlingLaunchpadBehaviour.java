@@ -490,7 +490,7 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
 
     private void publishBatches(Repository repository, Batcher batcher) throws CoreException {
         for (List<Command<?>> commands : CommandBatches.group(batcher.get())) {
-            Command<Void> command = repository.newAtomicBatchCommand(commands);
+            Command<Void> command = repository.newBatchCommand(commands);
             Result<?> result = command.execute();
     
             if (!result.isSuccess()) {

@@ -111,17 +111,17 @@ public interface Repository {
     Command<Void> newDeleteNodeCommand(RepositoryPath path);
 
     /**
-     * Creates a command that stages a caller-selected group in one session and saves once.
+     * Creates a command that stages the supplied commands in order and commits them atomically.
      *
-     * <p>Commands must have been created by this repository. Failed execution discards all pending
-     * changes in this group; previously committed groups are unaffected.</p>
+     * <p>Commands must have been created by this repository. If staging or the commit fails,
+     * none of the batch's changes are persisted; previously committed batches are unaffected.</p>
      *
      * @param commands commands in execution order, must not be null or contain nulls
      * @return a command which commits the complete group or reports its failure
      * @throws IllegalArgumentException if a command belongs to another repository or execution context
      * @throws UnsupportedOperationException if this implementation does not support atomic batches
      */
-    default Command<Void> newAtomicBatchCommand(List<Command<?>> commands) {
+    default Command<Void> newBatchCommand(List<Command<?>> commands) {
         throw new UnsupportedOperationException("This repository does not support atomic command batches");
     }
  
