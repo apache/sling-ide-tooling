@@ -18,12 +18,14 @@ package org.apache.sling.ide.eclipse.ui.internal;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.util.List;
 
 import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.ServerUtil;
 import org.apache.sling.ide.eclipse.ui.WhitelabelSupport;
-import org.apache.sling.ide.sync.content.SyncCommandFactory;
+import org.apache.sling.ide.sync.content.SyncBatchPlanner;
 import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches.PlannedBatch;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.Result;
 import org.eclipse.core.resources.IResource;
@@ -62,7 +64,7 @@ public class ExportWizard extends Wizard {
 
                 @Override
                 public void run(final IProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
-                    final SyncCommandFactory factory = Activator.getDefault().getCommandFactory();
+                    final SyncBatchPlanner planner = Activator.getDefault().getBatchPlanner();
 
                     final Repository[] selectedServer = new Repository[1];
                     Display.getDefault().syncExec(new Runnable() {
@@ -77,20 +79,19 @@ public class ExportWizard extends Wizard {
                     });
 
                     try {
-
-                        for (IResource resource : EclipseResources.collectInPublishOrder(syncStartPoint)) {
-                            Command<?> command = factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
-                                    EclipseResources.create(resource));
-                            if (command == null) {
-                                continue;
-                            }
+                        List<PlannedBatch> batches = planner.plan(selectedServer[0],
+                                EclipseResources.collectInPublishOrder(syncStartPoint), EclipseResources::create);
+                        for (PlannedBatch batch : batches) {
+                            List<Command<?>> commands = batch.prepare();
+                            Command<?> command = commands.size() == 1
+                                    ? commands.get(0) : selectedServer[0].newBatchCommand(commands);
                             Result<?> result = command.execute();
                             if (!result.isSuccess()) {
                                 throw new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
-                                        "Failed exporting: " + result.toString()));
+                                        "Failed exporting path=" + command.getPath() + ", result=" + result));
                             }
                         }
-                    } catch (IOException e) {
+                    } catch (IOException | IllegalArgumentException | UnsupportedOperationException e) {
                         throw new InvocationTargetException(new CoreException(new Status(Status.ERROR, Activator.PLUGIN_ID,
                                 "Failed exporting: " + e.getMessage(), e)));
                     } catch (CoreException e) {

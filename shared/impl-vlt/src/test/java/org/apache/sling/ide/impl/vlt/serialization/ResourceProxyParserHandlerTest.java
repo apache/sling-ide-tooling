@@ -22,15 +22,20 @@ import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.Assert.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import org.apache.jackrabbit.vault.fs.io.DocViewParser;
 import org.apache.jackrabbit.vault.fs.io.DocViewParser.XmlParseException;
 import org.apache.sling.ide.transport.RepositoryPath;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.transport.ResourceProxy;
 import org.hamcrest.Description;
 import org.hamcrest.Matcher;
@@ -61,6 +66,30 @@ public class ResourceProxyParserHandlerTest {
                 hasEntry("lastIndexId", (Object) Long.valueOf(7293120000000l)));
         assertThat("properties[emptyValue]", properties, hasEntry("emptyValue", (Object) ""));
 
+    }
+
+    @Test
+    public void structureMatchesFileVaultWithInternalDeclarations() throws IOException, XmlParseException {
+        byte[] xml = ("<!DOCTYPE jcr:root [<!ENTITY type 'nt:unstructured'>]>"
+                + "<jcr:root xmlns:jcr='http://www.jcp.org/jcr/1.0' jcr:primaryType='&type;'>"
+                + "<mixins jcr:mixinTypes='[mix:title]'/>"
+                + "<dates timestamps='{Date}[2020-01-01T00:00:00.000Z]'/>"
+                + "<escaped value='\\{Binary}'/>"
+                + "<binary value='{Binary}'/>"
+                + "</jcr:root>").getBytes(StandardCharsets.UTF_8);
+        RepositoryPath rootPath = new RepositoryPath("/asset");
+        ResourceProxyParserHandler full = new ResourceProxyParserHandler();
+        new DocViewParser().parse(rootPath.asString(), new InputSource(new ByteArrayInputStream(xml)), full);
+
+        SerializationStructure structure = DocViewStructure.read(rootPath, new ByteArrayInputStream(xml));
+
+        assertThat(structure.getPrimaryType(), is("nt:unstructured"));
+        List<RepositoryPath> covered = full.getRoot().getCoveredChildren().stream()
+                .map(ResourceProxy::getPath).collect(Collectors.toList());
+        assertThat(covered, is(List.of(rootPath.addChild("mixins"), rootPath.addChild("dates"),
+                rootPath.addChild("escaped"))));
+        assertThat(structure.getCoveredChildren().stream().map(SerializationStructure::getPath).collect(Collectors.toList()),
+                is(covered));
     }
 
     private ResourceProxy parseContentXmlFile(String fileName, String rootResourcePath)

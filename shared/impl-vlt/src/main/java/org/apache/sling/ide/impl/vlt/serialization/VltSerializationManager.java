@@ -42,6 +42,7 @@ import org.apache.sling.ide.serialization.SerializationDataBuilder;
 import org.apache.sling.ide.serialization.SerializationException;
 import org.apache.sling.ide.serialization.SerializationKind;
 import org.apache.sling.ide.serialization.SerializationManager;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.WorkspaceProject;
@@ -217,6 +218,17 @@ public class VltSerializationManager implements SerializationManager {
         } catch (XmlParseException e) {
             // TODO proper error handling
             throw new IOException(e);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public SerializationStructure readSerializationStructure(WorkspaceFile file) throws IOException {
+        if (file == null || !file.exists()) {
+            return null;
+        }
+        try (InputStream input = file.getContents()) {
+            return DocViewStructure.read(getRepositoryPath(file.getPathRelativeToSyncDir()), input);
         }
     }
 }

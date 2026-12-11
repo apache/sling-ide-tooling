@@ -48,7 +48,7 @@ public interface SyncCommandFactory {
      * @throws IOException I/O related problems
      */
     Command<?> newCommandForAddedOrUpdatedResource(Repository repository, WorkspaceResource resource) throws IOException;
-    
+
     /**
      * Creates a command which reorders the child nodes of the node corresponding to the specified local resource 
      * 

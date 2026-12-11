@@ -40,4 +40,22 @@ public interface Command<T> {
      * @return the kind, possibly <code>null</code>
      */
     Kind getKind();
+
+    /**
+     * Identifies a logical content root whose submitted changes must be committed together.
+     *
+     * @return an ancestor of this command's path, the path itself, or {@code null} when no grouping is needed
+     */
+    default RepositoryPath getBatchRoot() {
+        return null;
+    }
+
+    /**
+     * Identifies additional nodes this command may write as part of its own payload.
+     *
+     * @return non-null set of exact repository paths, excluding {@link #getPath()}
+     */
+    default Set<RepositoryPath> getInlineWritePaths() {
+        return Set.of();
+    }
 }

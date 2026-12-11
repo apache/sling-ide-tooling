@@ -75,6 +75,19 @@ public interface SerializationManager {
      * @throws IOException
      */
     ResourceProxy readSerializationData(WorkspaceFile serializationFile) throws IOException;
+
+    /**
+     * Reads the node paths and property presence used to determine inline coverage.
+     * The returned tree is for inspection only; use {@link #readSerializationData(WorkspaceFile)} to publish.
+     *
+     * @param serializationFile the file to inspect
+     * @return the serialization structure, or null if the file does not exist
+     * @throws IOException if the structure cannot be read
+     */
+    default SerializationStructure readSerializationStructure(WorkspaceFile serializationFile) throws IOException {
+        ResourceProxy resource = readSerializationData(serializationFile);
+        return resource == null ? null : SerializationStructure.fromResource(resource);
+    }
     
     void destroy();
 }
