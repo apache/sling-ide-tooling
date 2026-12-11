@@ -30,7 +30,10 @@ import org.osgi.service.component.annotations.Component;
 public class VltFilterLocator implements FilterLocator {
 
     @Override
-    public File findFilterLocation(File syncDirectory) {
+    public File findFilterLocation(File syncDirectory, File generatedPackageDirectory) {
+        if (generatedPackageDirectory != null) {
+            return new File(getVaultDirectory(generatedPackageDirectory), Constants.FILTER_XML);
+        }
         File vaultDirectory = getVaultDirectory(syncDirectory.getParentFile());
         File vltFilter = new File(vaultDirectory, Constants.FILTER_VLT_XML);
         if (vltFilter.isFile()) {

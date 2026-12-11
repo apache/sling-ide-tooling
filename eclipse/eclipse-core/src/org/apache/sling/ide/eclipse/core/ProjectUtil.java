@@ -43,6 +43,7 @@ import org.osgi.service.prefs.BackingStoreException;
 public abstract class ProjectUtil {
 
     private static final String PROPERTY_SYNC_ROOT = Activator.PLUGIN_ID + ".content_sync_root";
+    private static final String PROPERTY_GENERATED_PACKAGE_DIRECTORY = Activator.PLUGIN_ID + ".generated_package_directory";
     private static final String PROPERTY_PROVISIONING_MODEL_DIR = Activator.PLUGIN_ID + ".provisioning_model_dir";
     private static final String PROPERTY_FEATURE_MODEL_DIR = Activator.PLUGIN_ID + ".feature_model_dir";
     
@@ -157,10 +158,14 @@ public abstract class ProjectUtil {
 
 	private static void setPathPersistentProperty(IProject project, IPath path, String propertyName) {
 		
-		IScopeContext projectScope = new ProjectScope(project);
+        IScopeContext projectScope = new ProjectScope(project);
         IEclipsePreferences projectNode = projectScope.getNode(Activator.PLUGIN_ID);
         if ( projectNode != null ) {
-            projectNode.put(propertyName, path.toPortableString());
+            if (path == null) {
+                projectNode.remove(propertyName);
+            } else {
+                projectNode.put(propertyName, path.toPortableString());
+            }
             try {
                 projectNode.flush();
             } catch (BackingStoreException e) {
@@ -211,36 +216,58 @@ public abstract class ProjectUtil {
         setPathPersistentProperty(project, modelPath, PROPERTY_FEATURE_MODEL_DIR);
 
     }
-	
-    
+
+    /**
+     * Sets the project-relative directory containing the generated package metadata.
+     * A null path clears the setting and restores conventional source lookup.
+     */
+    public static void setGeneratedPackageDirectory(IProject project, IPath path) {
+        setPathPersistentProperty(project, path, PROPERTY_GENERATED_PACKAGE_DIRECTORY);
+    }
+
+    private static IPath getGeneratedPackageDirectory(IProject project) {
+        return getProjectPath(project, ProjectHelper::isContentProject, PROPERTY_GENERATED_PACKAGE_DIRECTORY);
+    }
+
     /**
      * Loads a filter for the specified project
      * 
      * @param project the project to find a filter for
      * @return the found filter or null
-     * @throws CoreException
+     * @throws CoreException if the filter cannot be read, including when a configured generated filter is missing
      */
     public static Filter loadFilter(final IProject project) throws CoreException {
 
-        FilterLocator filterLocator = Activator.getDefault().getFilterLocator();
-
-        IPath filterPath = findFilterPath(project);
-        if (filterPath == null) {
+        IFolder syncFolder = getSyncDirectory(project);
+        if (syncFolder == null) {
             return null;
         }
 
-        IFile filterFile = project.getWorkspace().getRoot().getFileForLocation(filterPath);
-        Filter filter = null;
+        IPath generatedDirectory = getGeneratedPackageDirectory(project);
+        FilterLocator locator = Activator.getDefault().getFilterLocator();
+        IFile filterFile = findFilterFile(syncFolder, generatedDirectory, locator);
         if (filterFile != null && filterFile.exists()) {
-            try ( InputStream contents = filterFile.getContents() ) {
-                filter = filterLocator.loadFilter(contents);
-            } catch (IOException e) {
-                throw new CoreException(new Status(IStatus.ERROR, Activator.PLUGIN_ID,
-                        "Failed loading filter file for project " + project.getName()
-                                + " from location " + filterFile, e));
+            try (InputStream contents = filterFile.getContents()) {
+                return locator.loadFilter(contents);
+            } catch (CoreException | IOException e) {
+                String message = "Failed loading filter for project " + project.getName()
+                        + " from " + filterFile.getProjectRelativePath().makeAbsolute() + ".";
+                throw filterError(message, generatedDirectory != null, e);
             }
         }
-        return filter;
+        if (generatedDirectory != null) {
+            IPath location = filterFile == null ? generatedDirectory : filterFile.getProjectRelativePath();
+            throw filterError("No generated filter for project " + project.getName()
+                    + " at " + location.makeAbsolute() + ".", true, null);
+        }
+        return null;
+    }
+
+    private static CoreException filterError(String message, boolean generated, Throwable cause) {
+        if (generated) {
+            message += " Run a full build in Eclipse to regenerate the FileVault filter.";
+        }
+        return new CoreException(new Status(IStatus.ERROR, Activator.PLUGIN_ID, message, cause));
     }
 
     /**
@@ -251,17 +278,42 @@ public abstract class ProjectUtil {
      */
     public static IPath findFilterPath(final IProject project) {
 
-        FilterLocator filterLocator = Activator.getDefault().getFilterLocator();
-
         IFolder syncFolder = ProjectUtil.getSyncDirectory(project);
         if (syncFolder == null) {
             return null;
         }
-        File filterLocation = filterLocator.findFilterLocation(syncFolder.getLocation().toFile());
-        if (filterLocation == null) {
+
+        IFile filterFile = findFilterFile(syncFolder, getGeneratedPackageDirectory(project),
+                Activator.getDefault().getFilterLocator());
+        return filterFile != null && filterFile.exists() ? filterFile.getLocation() : null;
+    }
+
+    private static IFile findFilterFile(IFolder syncFolder, IPath generatedDirectory, FilterLocator locator) {
+        IProject project = syncFolder.getProject();
+        IPath syncLocation = syncFolder.getLocation();
+        if (syncLocation == null) {
             return null;
         }
-        return Path.fromOSString(filterLocation.getAbsolutePath());
+        IPath generatedLocation = null;
+        if (generatedDirectory != null) {
+            generatedLocation = generatedDirectory.isEmpty() ? project.getLocation()
+                    : project.getFolder(generatedDirectory).getLocation();
+            if (generatedLocation == null) {
+                return null;
+            }
+        }
+        File filter = locator.findFilterLocation(syncLocation.toFile(),
+                generatedLocation == null ? null : generatedLocation.toFile());
+        if (filter == null) {
+            return null;
+        }
+        IPath filterLocation = Path.fromOSString(filter.getAbsolutePath());
+        if (generatedLocation != null) {
+            IPath relativeFilter = filterLocation.makeRelativeTo(generatedLocation);
+            return generatedLocation.isPrefixOf(filterLocation) && !relativeFilter.isEmpty()
+                    ? project.getFile(generatedDirectory.append(relativeFilter)) : null;
+        }
+        return project.getWorkspace().getRoot().getFileForLocation(filterLocation);
     }
 
     /**
