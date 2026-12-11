@@ -18,6 +18,7 @@ package org.apache.sling.ide.impl.vlt;
 
 import javax.jcr.Credentials;
 import javax.jcr.RepositoryException;
+import javax.jcr.Session;
 
 import org.apache.sling.ide.jcr.RepositoryUtils;
 import org.apache.sling.ide.log.Logger;
@@ -113,8 +114,8 @@ public class VltRepository implements Repository {
     	return new GetNodeCommand(jcrRepo, credentials, path, logger);
     }
 
-    Command<ResourceProxy> newListTreeNodeCommand(RepositoryPath path, int levels) {
-        return new ListTreeCommand(jcrRepo, credentials, path, levels, logger);
+    Session login() throws RepositoryException {
+        return jcrRepo.login(credentials);
     }
     
     @Override

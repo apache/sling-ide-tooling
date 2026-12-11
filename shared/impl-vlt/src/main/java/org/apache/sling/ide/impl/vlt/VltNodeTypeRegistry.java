@@ -16,50 +16,53 @@
  */
 package org.apache.sling.ide.impl.vlt;
 
+import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Iterator;
-import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
+import javax.jcr.Session;
 import javax.jcr.nodetype.NodeType;
 
 import org.apache.sling.ide.transport.NodeTypeRegistry;
 import org.apache.sling.ide.transport.RepositoryException;
 
 public class VltNodeTypeRegistry implements NodeTypeRegistry {
-    
-    private Map<String,VltNodeType> nodeTypes = new HashMap<>();
+
+    private final Map<String, VltNodeType> nodeTypes;
 
     public VltNodeTypeRegistry(VltRepository repo) throws RepositoryException {
         VltNodeTypeFactory factory = new VltNodeTypeFactory();
-        factory.init(repo);
+        try {
+            Session session = repo.login();
+            try {
+                factory.init(session.getWorkspace().getNodeTypeManager());
+            } finally {
+                session.logout();
+            }
+        } catch (javax.jcr.RepositoryException e) {
+            throw new RepositoryException("Could not load JCR node types", e);
+        }
         nodeTypes = factory.getNodeTypes();
     }
     
     @Override
     public boolean isAllowedPrimaryChildNodeType(String parentNodeType, String childNodeType) throws RepositoryException {
-        Set<String> allowedChildren = getNodeType(parentNodeType).getAllowedPrimaryChildNodeTypes();
-        return (allowedChildren.contains(childNodeType));
+        return getAllowedPrimaryChildNodeTypes(parentNodeType).contains(childNodeType);
     }
 
     @Override
     public Collection<String> getAllowedPrimaryChildNodeTypes(String parentNodeType) throws RepositoryException {
-        Set<String> allowedChildren = getNodeType(parentNodeType).getAllowedPrimaryChildNodeTypes();
-        return Collections.unmodifiableCollection(allowedChildren);
+        VltNodeType parent = getNodeType(parentNodeType);
+        if (parent == null) {
+            throw new RepositoryException("Unknown node type: " + parentNodeType);
+        }
+        return parent.getAllowedPrimaryChildNodeTypes();
     }
     
     @Override
     public List<NodeType> getNodeTypes() {
-        List<NodeType> result = new LinkedList<>();
-        for (Iterator<VltNodeType> it = nodeTypes.values().iterator(); it.hasNext();) {
-            VltNodeType nt = it.next();
-            result.add(nt);
-        }
-        return result;
+        return new ArrayList<>(nodeTypes.values());
     }
 
     @Override
