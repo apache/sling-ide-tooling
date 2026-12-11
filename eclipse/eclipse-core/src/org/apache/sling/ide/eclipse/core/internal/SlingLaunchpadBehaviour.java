@@ -253,7 +253,7 @@ public class SlingLaunchpadBehaviour extends ServerBehaviourDelegateWithModulePu
                             + traceOperation(kind, deltaKind, module).toString(), e));
                 } catch (IOException e) {
                     throw new CoreException(new Status(IStatus.ERROR, Activator.PLUGIN_ID, "IO error for "
-                            + traceOperation(kind, deltaKind, module).toString(), e));
+                            + traceOperation(kind, deltaKind, module) + ": " + e.getMessage(), e));
                 }
             }
         } catch (CoreException e) {

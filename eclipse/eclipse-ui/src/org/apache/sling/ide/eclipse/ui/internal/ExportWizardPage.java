@@ -20,6 +20,7 @@ import org.apache.sling.ide.eclipse.core.ProjectUtil;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jface.layout.GridDataFactory;
@@ -38,14 +39,12 @@ public class ExportWizardPage extends WizardDataTransferPage {
 
     private SlingLaunchpadCombo repositoryCombo;
     private IResource syncStartPoint;
-    boolean hasValidFilter;
 
     public ExportWizardPage(IResource syncStartPoint) {
         super("Repository selection");
         setTitle("Repository selection");
         setDescription("Select a repository to export content to");
         this.syncStartPoint = syncStartPoint;
-        this.hasValidFilter = false;
     }
 
     @Override
@@ -118,7 +117,6 @@ public class ExportWizardPage extends WizardDataTransferPage {
 
         if (filterFile != null && filterFile.exists()) {
             filterLabel.setText("Will apply export filter from /" + filterFile.getProjectRelativePath() + ".");
-            hasValidFilter = true;
         }
     }
 
@@ -134,11 +132,16 @@ public class ExportWizardPage extends WizardDataTransferPage {
 
     @Override
     protected boolean validateSourceGroup() {
-        if (!hasValidFilter) {
-            setErrorMessage("No valid filter found in this project!");
+        try {
+            if (ProjectUtil.loadFilter(syncStartPoint.getProject()) != null) {
+                return true;
+            }
+        } catch (CoreException e) {
+            setErrorMessage(e.getStatus().getMessage());
             return false;
         }
-        return true;
+        setErrorMessage("No valid filter found in this project!");
+        return false;
     }
     
     

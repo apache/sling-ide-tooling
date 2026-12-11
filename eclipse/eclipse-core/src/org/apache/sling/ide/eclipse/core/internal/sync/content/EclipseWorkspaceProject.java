@@ -16,6 +16,7 @@
  */
 package org.apache.sling.ide.eclipse.core.internal.sync.content;
 
+import java.io.IOException;
 import java.util.Set;
 
 import org.apache.sling.ide.eclipse.core.ProjectUtil;
@@ -38,15 +39,14 @@ public class EclipseWorkspaceProject extends EclipseWorkspaceResource implements
     }
     
     @Override
-    public Filter getFilter() {
+    public Filter getFilter() throws IOException {
         try {
             final Filter filter = ProjectUtil.loadFilter(getResource());
             if ( filter == null )
                 throw new IllegalStateException("No filter for " + this);
             return filter;
         } catch (CoreException e) {
-            // TODO Auto-generated catch block
-            throw new RuntimeException(e);
+            throw new IOException(e.getStatus().getMessage(), e);
         }
     }
 
