@@ -37,11 +37,9 @@ public class MockFilterLocator implements FilterLocator {
     };
     
     @Override
-    public File findFilterLocation(File syncDirectory) {
-        
-        return syncDirectory.getParentFile().toPath().
-                resolve(Paths.get("META-INF", "vault", "filter.xml")).toFile();
-        
+    public File findFilterLocation(File syncDirectory, File generatedPackageDirectory) {
+        File packageDirectory = generatedPackageDirectory == null ? syncDirectory.getParentFile() : generatedPackageDirectory;
+        return packageDirectory.toPath().resolve(Paths.get("META-INF", "vault", "filter.xml")).toFile();
     }
 
     @Override

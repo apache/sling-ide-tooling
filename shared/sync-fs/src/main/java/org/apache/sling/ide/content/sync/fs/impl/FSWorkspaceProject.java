@@ -71,7 +71,7 @@ public class FSWorkspaceProject extends FSWorkspaceResource implements Workspace
 
     @Override
     public Filter getFilter() throws IOException {
-        File filterFile = filterLocator.findFilterLocation(new File(syncRoot, "jcr_root"));
+        File filterFile = filterLocator.findFilterLocation(new File(syncRoot, "jcr_root"), null);
         if ( filterFile == null || !filterFile.exists() )
             return null;
         

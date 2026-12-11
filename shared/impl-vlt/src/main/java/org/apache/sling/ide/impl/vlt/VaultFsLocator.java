@@ -24,6 +24,7 @@ import javax.jcr.Session;
 
 import org.apache.jackrabbit.vault.fs.api.RepositoryAddress;
 import org.apache.jackrabbit.vault.fs.api.VaultFileSystem;
+import org.apache.jackrabbit.vault.fs.api.WorkspaceFilter;
 import org.apache.jackrabbit.vault.fs.config.ConfigurationException;
 
 /**
@@ -32,9 +33,9 @@ import org.apache.jackrabbit.vault.fs.config.ConfigurationException;
  */
 public interface VaultFsLocator {
 
-    VaultFileSystem getFileSystem(RepositoryAddress repositoryAddress, File contentSyncRoot, Session session)
+    /** Loads the Vault filesystem configuration and mounts with the caller's non-null filter. */
+    VaultFileSystem getFileSystem(RepositoryAddress repositoryAddress, File contentSyncRoot, Session session,
+            WorkspaceFilter filter)
             throws RepositoryException, IOException, ConfigurationException;
-
-    File findFilterFile(File contentSyncRoot);
 
 }

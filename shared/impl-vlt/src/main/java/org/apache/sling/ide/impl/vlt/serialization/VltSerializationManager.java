@@ -31,12 +31,15 @@ import org.apache.jackrabbit.vault.fs.Mounter;
 import org.apache.jackrabbit.vault.fs.api.RepositoryAddress;
 import org.apache.jackrabbit.vault.fs.api.VaultFile;
 import org.apache.jackrabbit.vault.fs.api.VaultFileSystem;
+import org.apache.jackrabbit.vault.fs.api.WorkspaceFilter;
 import org.apache.jackrabbit.vault.fs.io.DocViewParser;
 import org.apache.jackrabbit.vault.fs.io.DocViewParser.XmlParseException;
 import org.apache.jackrabbit.vault.util.Constants;
 import org.apache.jackrabbit.vault.util.PlatformNameFormat;
 import org.apache.jackrabbit.vault.util.RepositoryProvider;
+import org.apache.sling.ide.filter.Filter;
 import org.apache.sling.ide.impl.vlt.VaultFsLocator;
+import org.apache.sling.ide.impl.vlt.filter.VltFilter;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.serialization.SerializationDataBuilder;
 import org.apache.sling.ide.serialization.SerializationException;
@@ -194,12 +197,15 @@ public class VltSerializationManager implements SerializationManager {
     }
     
     @Override
-    public SerializationDataBuilder newBuilder(
-    		org.apache.sling.ide.transport.Repository repository,
-    		File contentSyncRoot) throws SerializationException {
-        VltSerializationDataBuilder b = new VltSerializationDataBuilder(logger, fsLocator);
-    	b.init(repository, contentSyncRoot);
-    	return b;
+    public SerializationDataBuilder newBuilder(org.apache.sling.ide.transport.Repository repository,
+            File contentSyncRoot, Filter filter) throws SerializationException {
+        if (!(filter instanceof VltFilter)) {
+            throw new SerializationException("A FileVault filter is required to create a FileVault serialization builder.");
+        }
+        WorkspaceFilter workspaceFilter = ((VltFilter) filter).getWorkspaceFilter();
+        VltSerializationDataBuilder builder = new VltSerializationDataBuilder(logger, fsLocator);
+        builder.init(repository, contentSyncRoot, workspaceFilter);
+        return builder;
     }
 
     @Override

@@ -22,8 +22,16 @@ import java.io.InputStream;
 
 public interface FilterLocator {
 
-    // TODO - should be File[] to allow multiple lookups, see {filter-vlt.xml, filter.xml}
-    File findFilterLocation(File syncDirectory);
+    /**
+     * Locates the filter in the generated package directory when one is configured. Implementations that
+     * support generated packages return the expected filter location even if the file does not exist.
+     * Conventional source lookup is used only when no generated package directory is configured.
+     *
+     * @param syncDirectory the content sync directory used for conventional lookup
+     * @param generatedPackageDirectory the generated package directory, or null for conventional lookup
+     * @return the filter location, or null if no location can be determined
+     */
+    File findFilterLocation(File syncDirectory, File generatedPackageDirectory);
 
     /**
      * Loads a filter based on the raw <tt>filterFileContents</tt>

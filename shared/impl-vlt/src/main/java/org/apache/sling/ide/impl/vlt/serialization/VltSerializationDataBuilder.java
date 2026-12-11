@@ -40,6 +40,7 @@ import org.apache.jackrabbit.vault.fs.api.Aggregator;
 import org.apache.jackrabbit.vault.fs.api.RepositoryAddress;
 import org.apache.jackrabbit.vault.fs.api.VaultFile;
 import org.apache.jackrabbit.vault.fs.api.VaultFileSystem;
+import org.apache.jackrabbit.vault.fs.api.WorkspaceFilter;
 import org.apache.jackrabbit.vault.fs.config.ConfigurationException;
 import org.apache.jackrabbit.vault.fs.impl.aggregator.FileAggregator;
 import org.apache.jackrabbit.vault.fs.impl.aggregator.GenericAggregator;
@@ -76,7 +77,7 @@ public class VltSerializationDataBuilder implements SerializationDataBuilder {
 	    this.fsLocator = fsLocator;
 	}
 
-    public void init(org.apache.sling.ide.transport.Repository repository, File contentSyncRoot)
+    public void init(org.apache.sling.ide.transport.Repository repository, File contentSyncRoot, WorkspaceFilter filter)
             throws SerializationException {
 
     	this.repo = repository;
@@ -95,7 +96,7 @@ public class VltSerializationDataBuilder implements SerializationDataBuilder {
 
             RepositoryAddress address = RepositoryUtils.getRepositoryAddress(repo.getRepositoryInfo());
 
-            fs = fsLocator.getFileSystem(address, contentSyncRoot, session);
+            fs = fsLocator.getFileSystem(address, contentSyncRoot, session, filter);
         
         } catch (org.apache.sling.ide.transport.RepositoryException e) {
             throw new SerializationException(e);
