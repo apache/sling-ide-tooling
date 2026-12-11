@@ -18,6 +18,7 @@ package org.apache.sling.ide.impl.vlt;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.Objects;
 
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
@@ -26,9 +27,9 @@ import org.apache.jackrabbit.vault.fs.Mounter;
 import org.apache.jackrabbit.vault.fs.api.RepositoryAddress;
 import org.apache.jackrabbit.vault.fs.api.VaultFileSystem;
 import org.apache.jackrabbit.vault.fs.api.VaultFsConfig;
+import org.apache.jackrabbit.vault.fs.api.WorkspaceFilter;
 import org.apache.jackrabbit.vault.fs.config.AbstractVaultFsConfig;
 import org.apache.jackrabbit.vault.fs.config.ConfigurationException;
-import org.apache.jackrabbit.vault.fs.config.DefaultWorkspaceFilter;
 import org.apache.jackrabbit.vault.util.Constants;
 import org.osgi.service.component.annotations.Component;
 
@@ -36,56 +37,16 @@ import org.osgi.service.component.annotations.Component;
 public class VaultFsLocatorImpl implements VaultFsLocator {
 
     @Override
-    public VaultFileSystem getFileSystem(RepositoryAddress repositoryAddress, File contentSyncRoot, Session session)
+    public VaultFileSystem getFileSystem(RepositoryAddress repositoryAddress, File contentSyncRoot, Session session,
+            WorkspaceFilter filter)
             throws RepositoryException, IOException, ConfigurationException {
 
-        // TODO - should not use File to read from FS, rather input streams
-        VaultFsConfig config = null;
-        DefaultWorkspaceFilter filter = null;
-
-        File filterFile = findFilterFile(contentSyncRoot);
-        if (filterFile != null) {
-            filter = new DefaultWorkspaceFilter();
-            filter.load(filterFile);
-        }
-
-        File metaInfDir = new File(contentSyncRoot.getParent(), Constants.META_INF);
-
-        if (metaInfDir.isDirectory()) {
-            File vaultDir = new File(metaInfDir, Constants.VAULT_DIR);
-            if (vaultDir.isDirectory()) {
-
-                File configFile = new File(vaultDir, Constants.CONFIG_XML);
-                if (configFile.exists()) {
-                    config = AbstractVaultFsConfig.load(configFile);
-                }
-            }
-        }
-
+        Objects.requireNonNull(filter, "filter");
+        File metaInf = new File(contentSyncRoot.getParentFile(), Constants.META_INF);
+        File vaultDirectory = new File(metaInf, Constants.VAULT_DIR);
+        File configFile = new File(vaultDirectory, Constants.CONFIG_XML);
+        VaultFsConfig config = configFile.exists() ? AbstractVaultFsConfig.load(configFile) : null;
         return Mounter.mount(config, filter, repositoryAddress, "/", session);
-    }
-
-    @Override
-    public File findFilterFile(File contentSyncRoot) {
-
-        File metaInfDir = new File(contentSyncRoot.getParent(), Constants.META_INF);
-        if (metaInfDir.isDirectory()) {
-            File vaultDir = new File(metaInfDir, Constants.VAULT_DIR);
-            if (vaultDir.isDirectory()) {
-
-                File filterFile = new File(vaultDir, Constants.FILTER_VLT_XML);
-                if (filterFile.isFile()) {
-                    return filterFile;
-                } else {
-                    filterFile = new File(vaultDir, Constants.FILTER_XML);
-                    if (filterFile.isFile()) {
-                        return filterFile;
-                    }
-                }
-            }
-        }
-
-        return null;
     }
 
 }

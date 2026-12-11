@@ -21,42 +21,27 @@ import java.io.IOException;
 import java.io.InputStream;
 
 import org.apache.jackrabbit.vault.fs.config.ConfigurationException;
+import org.apache.jackrabbit.vault.util.Constants;
 import org.apache.sling.ide.filter.Filter;
 import org.apache.sling.ide.filter.FilterLocator;
-import org.apache.sling.ide.impl.vlt.VaultFsLocator;
 import org.osgi.service.component.annotations.Component;
-import org.osgi.service.component.annotations.Reference;
 
 @Component(service = FilterLocator.class)
 public class VltFilterLocator implements FilterLocator {
 
-    @Reference
-    private VaultFsLocator fsLocator;
-
-    public VltFilterLocator() {
-    }
-
-    /**
-     * Constructor to create this instance outside of an OSGi Container
-     *
-     * @param fsLocator Vault Filesystem Locator which must not be null
-     */
-    public VltFilterLocator(VaultFsLocator fsLocator) {
-        bindVaultFsLocator(fsLocator);
-    }
-
-    protected void bindVaultFsLocator(VaultFsLocator fsLocator) {
-        this.fsLocator = fsLocator;
-    }
-
-    protected void unbindVaultFsLocator(VaultFsLocator fsLocator) {
-        this.fsLocator = null;
-    }
-
     @Override
     public File findFilterLocation(File syncDirectory) {
+        File vaultDirectory = getVaultDirectory(syncDirectory.getParentFile());
+        File vltFilter = new File(vaultDirectory, Constants.FILTER_VLT_XML);
+        if (vltFilter.isFile()) {
+            return vltFilter;
+        }
+        File filter = new File(vaultDirectory, Constants.FILTER_XML);
+        return filter.isFile() ? filter : null;
+    }
 
-        return fsLocator.findFilterFile(syncDirectory);
+    private static File getVaultDirectory(File packageDirectory) {
+        return new File(new File(packageDirectory, Constants.META_INF), Constants.VAULT_DIR);
     }
 
     @Override

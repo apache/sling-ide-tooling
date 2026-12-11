@@ -106,6 +106,12 @@ public class ImportRepositoryContentAction {
     public void run(IProgressMonitor monitor) throws InvocationTargetException, InterruptedException,
             SerializationException, CoreException {
 
+        filter = ProjectUtil.loadFilter(project);
+        if (filter == null) {
+            throw new CoreException(new Status(IStatus.ERROR, Activator.PLUGIN_ID,
+                    "No valid filter found in project " + project.getName() + "."));
+        }
+
         // TODO: We should try to make this give 'nice' progress feedback (aka here's what I'm processing)
         monitor.beginTask("Repository import", IProgressMonitor.UNKNOWN);
 
@@ -113,8 +119,7 @@ public class ImportRepositoryContentAction {
 
         repository = ServerUtil.getConnectedRepository(server, monitor);
 
-        this.builder = serializationManager.newBuilder(
-        		repository, ProjectUtil.getSyncDirectoryFile(project));
+        this.builder = serializationManager.newBuilder(repository, ProjectUtil.getSyncDirectoryFile(project), filter);
 
         SerializationKindManager skm;
         
@@ -124,8 +129,6 @@ public class ImportRepositoryContentAction {
         } catch (RepositoryException e1) {
             throw new InvocationTargetException(e1);
         }
-
-        filter = ProjectUtil.loadFilter(project);
 
         ProgressUtils.advance(monitor, 1);
 
