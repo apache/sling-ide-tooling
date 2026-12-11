@@ -18,10 +18,12 @@ package org.apache.sling.ide.impl.vlt;
 
 import java.io.IOException;
 import java.io.PrintStream;
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -34,9 +36,11 @@ import javax.jcr.Repository;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
+import org.apache.jackrabbit.jcr2spi.state.ItemState;
 import org.apache.jackrabbit.spi.QValue;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.Repository.CommandExecutionFlag;
 import org.apache.sling.ide.transport.RepositoryPath;
 import org.apache.sling.ide.transport.ResourceProxy;
@@ -66,10 +70,12 @@ public abstract class JcrCommand<T> implements Command<T> {
 
         Session session = null;
         List<QValue> binaries = new ArrayList<>();
+        Execution execution = null;
         try {
             session = repository.login(credentials);
 
-            T result = stage(new Execution(session, binaries));
+            execution = new Execution(session, binaries);
+            T result = stage(execution);
 
             // Publish only after staging succeeds; never expose partially staged asset content.
             session.save();
@@ -85,6 +91,8 @@ public abstract class JcrCommand<T> implements Command<T> {
                 }
             } finally {
                 binaries.forEach(QValue::discard);
+                // Jackrabbit's hierarchy holds these unsaved states through soft references only.
+                Reference.reachabilityFence(execution);
             }
         }
     }
@@ -113,14 +121,30 @@ public abstract class JcrCommand<T> implements Command<T> {
         throw new UnsupportedOperationException("Command must implement staging: " + getClass().getName());
     }
 
-    /** Carries the shared session and tracks binary values until the commit attempt ends. */
+    /** Keeps commit-scoped resources alive while commands share the same session. */
     protected static final class Execution {
         final Session session;
         final List<QValue> binaries;
+        private Set<ItemState> pendingStates;
 
         private Execution(Session session, List<QValue> binaries) {
             this.session = session;
             this.binaries = binaries;
+        }
+
+        void retainPendingState(ItemState state) {
+            if (pendingStates == null) {
+                pendingStates = Collections.newSetFromMap(new IdentityHashMap<>());
+            }
+            pendingStates.add(state);
+        }
+
+        boolean hasPendingStates() {
+            return pendingStates != null;
+        }
+
+        boolean isPendingState(ItemState state) {
+            return pendingStates != null && pendingStates.contains(state);
         }
     }
 
@@ -136,15 +160,7 @@ public abstract class JcrCommand<T> implements Command<T> {
      */
     @Override
     public RepositoryPath getBatchRoot() {
-        if (path == null) {
-            return null;
-        }
-        String value = path.asString();
-        int content = value.indexOf("/jcr:content/");
-        if (content < 0 && value.endsWith("/jcr:content")) {
-            content = value.length() - "/jcr:content".length();
-        }
-        return content < 0 ? null : new RepositoryPath(content == 0 ? "/" : value.substring(0, content));
+        return CommandBatches.enclosingContentRoot(path);
     }
 
     @Override

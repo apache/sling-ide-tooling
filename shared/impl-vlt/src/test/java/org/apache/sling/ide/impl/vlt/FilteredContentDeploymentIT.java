@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.function.Function;
 
 import javax.jcr.Credentials;
 import javax.jcr.Node;
@@ -139,7 +140,16 @@ public class FilteredContentDeploymentIT {
         parent.addNode("sibling", "sling:Folder").setProperty("jcr:title", "Server sibling");
         session.save();
 
-        publish(false);
+        WorkspaceFile contentXml = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example"))
+                .getFile(new WorkspacePath(".content.xml"));
+        List<CommandBatches.PlannedBatch> groups = factory.plan(repository, List.of(contentXml), Function.identity());
+        assertEquals(1, groups.size());
+        assertEquals(0, fullReads);
+        List<Command<?>> commands = groups.get(0).prepare();
+        assertEquals(1, commands.size());
+        assertEquals(1, fullReads);
+        commands.get(0).execute().get();
+        session.refresh(false);
 
         assertEquals("sling:Folder", parent.getPrimaryNodeType().getName());
         assertEquals("Server parent", parent.getProperty("jcr:title").getString());
@@ -160,9 +170,8 @@ public class FilteredContentDeploymentIT {
         WorkspaceFile binary = localFolder.getFile(new WorkspacePath("file"));
         WorkspaceFile contentXml = localFolder.getFile(new WorkspacePath("file.dir/.content.xml"));
         // A manual export visits the primary file before it descends into the sidecar.
-        List<CommandBatches.PlannedBatch> batches = CommandBatches.plan(List.of(binary, contentXml),
-                file -> factory.describeAddOrUpdate(repository, file),
-                file -> factory.newCommandForAddedOrUpdatedResource(repository, file));
+        List<CommandBatches.PlannedBatch> batches = factory.plan(repository, List.of(binary, contentXml),
+                Function.identity());
         assertEquals(0, fullReads);
         for (CommandBatches.PlannedBatch batch : batches) {
             repository.newBatchCommand(batch.prepare()).execute().get();
@@ -194,9 +203,7 @@ public class FilteredContentDeploymentIT {
         List<WorkspaceFile> files = List.of(asset.getFile(new WorkspacePath(".content.xml")),
                 asset.getFile(new WorkspacePath("_jcr_content/renditions/original")),
                 asset.getFile(new WorkspacePath("_jcr_content/renditions/web")));
-        List<CommandBatches.PlannedBatch> groups = CommandBatches.plan(files,
-                file -> factory.describeAddOrUpdate(repository, file),
-                file -> factory.newCommandForAddedOrUpdatedResource(repository, file));
+        List<CommandBatches.PlannedBatch> groups = factory.plan(repository, files, Function.identity());
         assertEquals(1, groups.size());
         assertEquals(0, fullReads);
 

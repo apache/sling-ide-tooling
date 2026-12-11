@@ -18,6 +18,11 @@ package org.apache.sling.ide.impl.vlt.serialization;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Optional;
 
 import javax.jcr.NamespaceRegistry;
 import javax.jcr.PropertyType;
@@ -27,11 +32,14 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
 
+import org.apache.jackrabbit.spi.commons.conversion.NameResolver;
 import org.apache.jackrabbit.spi.commons.name.NameConstants;
 import org.apache.jackrabbit.vault.fs.impl.io.DocViewSAXHandler;
+import org.apache.jackrabbit.vault.fs.io.DocViewParserHandler;
+import org.apache.jackrabbit.vault.util.DocViewNode2;
 import org.apache.jackrabbit.vault.util.DocViewProperty2;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.transport.RepositoryPath;
-import org.apache.sling.ide.transport.ResourceProxy;
 import org.xml.sax.Attributes;
 import org.xml.sax.SAXException;
 import org.xml.sax.helpers.AttributesImpl;
@@ -41,8 +49,8 @@ final class DocViewStructure {
     private DocViewStructure() {
     }
 
-    static ResourceProxy read(RepositoryPath path, InputStream input) throws IOException {
-        ResourceProxyParserHandler output = new ResourceProxyParserHandler();
+    static SerializationStructure read(RepositoryPath path, InputStream input) throws IOException {
+        StructureHandler output = new StructureHandler();
         DocViewSAXHandler handler = new DocViewSAXHandler(output, path.asString(), null) {
             @Override
             public void startElement(String uri, String localName, String qualifiedName, Attributes attributes)
@@ -74,9 +82,63 @@ final class DocViewStructure {
             parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
             parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             parser.parse(input, handler);
-            return output.getRoot();
+            return output.root;
         } catch (ParserConfigurationException | SAXException | IllegalArgumentException e) {
             throw new IOException("Could not read DocView structure at " + path.asString(), e);
+        }
+    }
+
+    private static final class StructureHandler implements DocViewParserHandler {
+        private final Deque<StructureNode> nodes = new ArrayDeque<>();
+        private SerializationStructure root;
+
+        @Override
+        public void setNameResolver(NameResolver resolver) {
+            // Paths supplied by FileVault are already resolved.
+        }
+
+        @Override
+        public void startDocViewNode(String path, DocViewNode2 node, Optional<DocViewNode2> parent,
+                int line, int column) throws RepositoryException {
+            String primaryType = null;
+            boolean inline = false;
+            for (DocViewProperty2 property : node.getProperties()) {
+                if (NameConstants.JCR_PRIMARYTYPE.equals(property.getName())) {
+                    primaryType = (String) ResourceProxyParserHandler.TypeHint.convertDocViewPropertyToTypedValue(property);
+                    inline |= primaryType != null;
+                } else {
+                    inline = true;
+                }
+            }
+            nodes.push(new StructureNode(new RepositoryPath(path), primaryType, inline));
+        }
+
+        @Override
+        public void endDocViewNode(String path, DocViewNode2 node, Optional<DocViewNode2> parent,
+                int line, int column) {
+            StructureNode completed = nodes.pop();
+            if (nodes.isEmpty()) {
+                root = completed.toStructure();
+            } else if (completed.inline) {
+                nodes.peek().children.add(completed.toStructure());
+            }
+        }
+    }
+
+    private static final class StructureNode {
+        private final RepositoryPath path;
+        private final String primaryType;
+        private final boolean inline;
+        private final List<SerializationStructure> children = new ArrayList<>();
+
+        private StructureNode(RepositoryPath path, String primaryType, boolean inline) {
+            this.path = path;
+            this.primaryType = primaryType;
+            this.inline = inline;
+        }
+
+        private SerializationStructure toStructure() {
+            return new SerializationStructure(path, primaryType, children);
         }
     }
 

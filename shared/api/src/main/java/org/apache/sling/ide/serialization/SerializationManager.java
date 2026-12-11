@@ -84,8 +84,9 @@ public interface SerializationManager {
      * @return the serialization structure, or null if the file does not exist
      * @throws IOException if the structure cannot be read
      */
-    default ResourceProxy readSerializationStructure(WorkspaceFile serializationFile) throws IOException {
-        return readSerializationData(serializationFile);
+    default SerializationStructure readSerializationStructure(WorkspaceFile serializationFile) throws IOException {
+        ResourceProxy resource = readSerializationData(serializationFile);
+        return resource == null ? null : SerializationStructure.fromResource(resource);
     }
     
     void destroy();

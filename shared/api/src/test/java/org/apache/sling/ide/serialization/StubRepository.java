@@ -16,6 +16,8 @@
  */
 package org.apache.sling.ide.serialization;
 
+import java.util.List;
+
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.transport.Command;
 import org.apache.sling.ide.transport.CommandContext;
@@ -27,6 +29,12 @@ import org.apache.sling.ide.transport.RepositoryPath;
 import org.apache.sling.ide.transport.ResourceProxy;
 
 public class StubRepository implements Repository {
+
+    /** {@inheritDoc} */
+    @Override
+    public Command<Void> newBatchCommand(List<Command<?>> commands) {
+        throw new AssertionError("Serialization tests do not publish batches");
+    }
 
     @Override
     public Command<ResourceProxy> newListChildrenNodeCommand(final RepositoryPath path) {

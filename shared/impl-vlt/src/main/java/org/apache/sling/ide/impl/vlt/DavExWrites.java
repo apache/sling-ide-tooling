@@ -18,6 +18,7 @@ package org.apache.sling.ide.impl.vlt;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Collections;
 import java.util.List;
 
 import javax.jcr.Node;
@@ -27,12 +28,20 @@ import javax.jcr.Session;
 import javax.jcr.ValueFactory;
 
 import org.apache.jackrabbit.jcr2spi.SessionImpl;
+import org.apache.jackrabbit.jcr2spi.hierarchy.NodeEntry;
+import org.apache.jackrabbit.jcr2spi.state.ItemState;
 import org.apache.jackrabbit.jcr2spi.state.NodeState;
+import org.apache.jackrabbit.jcr2spi.state.PropertyState;
+import org.apache.jackrabbit.jcr2spi.state.Status;
 import org.apache.jackrabbit.spi.Name;
+import org.apache.jackrabbit.spi.QNodeDefinition;
+import org.apache.jackrabbit.spi.QPropertyDefinition;
 import org.apache.jackrabbit.spi.QValue;
+import org.apache.jackrabbit.spi.commons.name.NameConstants;
 import org.apache.jackrabbit.spi.commons.value.AbstractQValue;
 import org.apache.jackrabbit.spi.commons.value.QValueFactoryImpl;
 import org.apache.jackrabbit.spi.commons.value.ValueFactoryQImpl;
+import org.apache.sling.ide.impl.vlt.JcrCommand.Execution;
 
 final class DavExWrites {
 
@@ -40,7 +49,8 @@ final class DavExWrites {
     }
 
     /** Stages the type change and makes it visible to subsequent client-side checks. */
-    static void setPrimaryType(Node node, String primaryType) throws RepositoryException {
+    static void setPrimaryType(Node node, String primaryType, Execution execution)
+            throws RepositoryException {
         node.setPrimaryType(primaryType);
         Session session = node.getSession();
         if (session instanceof SessionImpl) {
@@ -50,7 +60,48 @@ final class DavExWrites {
             Name type = client.getNamePathResolver().getQName(primaryType);
             // JCR2SPI 2.20.6 stages the type change but still validates properties and ordering against the old type.
             state.merge(new PendingType(state, type), true);
+            addAutoCreatedChildren(client, state, type, execution);
         }
+    }
+
+    // The server creates these children when it applies SetPrimaryType. Add only client-side entries,
+    // not AddNode operations, so subsequent commands can address them in the same DAVEx request.
+    private static void addAutoCreatedChildren(SessionImpl client, NodeState parent, Name primaryType,
+            Execution execution) throws RepositoryException {
+        NodeEntry entry = parent.getNodeEntry();
+        QNodeDefinition[] children = client.getEffectiveNodeTypeProvider()
+                .getEffectiveNodeType(new Name[] { primaryType }).getAutoCreateQNodeDefinitions();
+        for (QNodeDefinition definition : children) {
+            Name name = definition.getName();
+            if (entry.getNodeEntry(name, 1, true) != null) {
+                continue;
+            }
+            Name type = definition.getDefaultPrimaryType();
+            NodeEntry child = entry.addNewNodeEntry(name, null, type, definition);
+            child.setNodeEntries(Collections.emptyIterator());
+            QPropertyDefinition primaryTypeDefinition = client.getItemDefinitionProvider()
+                    .getQPropertyDefinition(type, NameConstants.JCR_PRIMARYTYPE, PropertyType.NAME, false);
+            // Mark the entries as server-owned so the change log contains only actual client writes.
+            PropertyState typeState = child.addNewPropertyEntry(NameConstants.JCR_PRIMARYTYPE, primaryTypeDefinition,
+                    new QValue[] { client.getQValueFactory().create(type) }, PropertyType.NAME)
+                    .getPropertyState();
+            NodeState childState = child.getNodeState();
+            typeState.setStatus(Status.EXISTING);
+            childState.setStatus(Status.EXISTING);
+            execution.retainPendingState(typeState);
+            execution.retainPendingState(childState);
+            addAutoCreatedChildren(client, childState, type, execution);
+        }
+    }
+
+    static boolean isPendingAutoCreatedChild(Node child, Execution execution) throws RepositoryException {
+        if (!execution.hasPendingStates() || !(execution.session instanceof SessionImpl)) {
+            return false;
+        }
+        SessionImpl client = (SessionImpl) execution.session;
+        ItemState state = client.getHierarchyManager()
+                .getNodeState(client.getNamePathResolver().getQPath(child.getPath()));
+        return execution.isPendingState(state);
     }
 
     /**

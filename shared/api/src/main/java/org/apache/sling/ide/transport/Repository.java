@@ -119,11 +119,8 @@ public interface Repository {
      * @param commands commands in execution order, must not be null or contain nulls
      * @return a command which commits the complete group or reports its failure
      * @throws IllegalArgumentException if a command belongs to another repository or execution context
-     * @throws UnsupportedOperationException if this implementation does not support atomic batches
      */
-    default Command<Void> newBatchCommand(List<Command<?>> commands) {
-        throw new UnsupportedOperationException("This repository does not support atomic command batches");
-    }
+    Command<Void> newBatchCommand(List<Command<?>> commands);
  
     /**
      * Retrieves information about the resource located at <tt>path</tt> and its direct descendants

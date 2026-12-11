@@ -23,9 +23,8 @@ import java.util.List;
 import org.apache.sling.ide.eclipse.core.EclipseResources;
 import org.apache.sling.ide.eclipse.core.ServerUtil;
 import org.apache.sling.ide.eclipse.ui.WhitelabelSupport;
-import org.apache.sling.ide.sync.content.SyncCommandFactory;
+import org.apache.sling.ide.sync.content.SyncBatchPlanner;
 import org.apache.sling.ide.transport.Command;
-import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.CommandBatches.PlannedBatch;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.Result;
@@ -65,7 +64,7 @@ public class ExportWizard extends Wizard {
 
                 @Override
                 public void run(final IProgressMonitor monitor) throws InvocationTargetException, InterruptedException {
-                    final SyncCommandFactory factory = Activator.getDefault().getCommandFactory();
+                    final SyncBatchPlanner planner = Activator.getDefault().getBatchPlanner();
 
                     final Repository[] selectedServer = new Repository[1];
                     Display.getDefault().syncExec(new Runnable() {
@@ -80,11 +79,8 @@ public class ExportWizard extends Wizard {
                     });
 
                     try {
-                        List<PlannedBatch> batches = CommandBatches.plan(EclipseResources.collectInPublishOrder(syncStartPoint),
-                                resource -> factory.describeAddOrUpdate(selectedServer[0],
-                                        EclipseResources.create(resource)),
-                                resource -> factory.newCommandForAddedOrUpdatedResource(selectedServer[0],
-                                        EclipseResources.create(resource)));
+                        List<PlannedBatch> batches = planner.plan(selectedServer[0],
+                                EclipseResources.collectInPublishOrder(syncStartPoint), EclipseResources::create);
                         for (PlannedBatch batch : batches) {
                             List<Command<?>> commands = batch.prepare();
                             Command<?> command = commands.size() == 1

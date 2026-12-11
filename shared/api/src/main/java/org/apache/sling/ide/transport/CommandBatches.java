@@ -34,7 +34,41 @@ import org.apache.sling.ide.util.PathUtil;
  */
 public final class CommandBatches {
 
+    private static final String CONTENT = "/jcr:content";
+
     private CommandBatches() {
+    }
+
+    /**
+     * Finds the node that owns the outermost content subtree containing a write.
+     *
+     * @param path the write path, or null for a command without a path
+     * @return the aggregate root, or null for paths outside a content subtree
+     */
+    public static RepositoryPath enclosingContentRoot(RepositoryPath path) {
+        if (path == null) {
+            return null;
+        }
+        String value = path.asString();
+        int content = value.indexOf(CONTENT + "/");
+        if (content < 0 && value.endsWith(CONTENT)) {
+            content = value.length() - CONTENT.length();
+        }
+        return content < 0 ? null : new RepositoryPath(content == 0 ? "/" : value.substring(0, content));
+    }
+
+    /**
+     * Finds the content root for an update, taking its inline writes into account.
+     *
+     * @param path the update's repository path
+     * @param coverage additional paths written inline
+     * @return the aggregate root, or null for an update outside a content aggregate
+     */
+    public static RepositoryPath contentRootForUpdate(RepositoryPath path, Set<RepositoryPath> coverage) {
+        Objects.requireNonNull(path, "path");
+        Objects.requireNonNull(coverage, "coverage");
+        RepositoryPath root = enclosingContentRoot(path);
+        return root != null ? root : coverage.contains(path.addChild("jcr:content")) ? path : null;
     }
 
     /**
@@ -291,6 +325,24 @@ public final class CommandBatches {
             root = command.getBatchRoot();
             kind = command.getKind();
             coverage = Set.copyOf(command.getInlineWritePaths());
+        }
+
+        private Descriptor(RepositoryPath path, Set<RepositoryPath> coverage) {
+            this.path = path;
+            this.root = contentRootForUpdate(path, coverage);
+            this.kind = Command.Kind.ADD_OR_UPDATE;
+            this.coverage = Set.copyOf(coverage);
+        }
+
+        /**
+         * Describes a content update before the command and its payload have been prepared.
+         *
+         * @param path the update's repository path
+         * @param coverage additional paths written inline
+         * @return the grouping metadata for the update
+         */
+        public static Descriptor forContentUpdate(RepositoryPath path, Set<RepositoryPath> coverage) {
+            return new Descriptor(path, coverage);
         }
     }
 

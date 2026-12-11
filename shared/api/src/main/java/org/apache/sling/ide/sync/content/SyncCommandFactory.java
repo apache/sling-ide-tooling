@@ -19,7 +19,6 @@ package org.apache.sling.ide.sync.content;
 import java.io.IOException;
 
 import org.apache.sling.ide.transport.Command;
-import org.apache.sling.ide.transport.CommandBatches.Descriptor;
 import org.apache.sling.ide.transport.Repository;
 import org.apache.sling.ide.transport.ResourceAndInfo;
 
@@ -50,21 +49,6 @@ public interface SyncCommandFactory {
      */
     Command<?> newCommandForAddedOrUpdatedResource(Repository repository, WorkspaceResource resource) throws IOException;
 
-    /**
-     * Describes the batch footprint of an add-or-update command without executing it.
-     * The default builds the full command; implementations may inspect only its structure.
-     *
-     * @param repository the repository that will execute the command
-     * @param resource the resource to inspect
-     * @return grouping information, or null if the resource should be skipped
-     * @throws IOException if the grouping information cannot be read
-     */
-    default Descriptor describeAddOrUpdate(Repository repository, WorkspaceResource resource)
-            throws IOException {
-        Command<?> command = newCommandForAddedOrUpdatedResource(repository, resource);
-        return command == null ? null : new Descriptor(command);
-    }
-    
     /**
      * Creates a command which reorders the child nodes of the node corresponding to the specified local resource 
      * 

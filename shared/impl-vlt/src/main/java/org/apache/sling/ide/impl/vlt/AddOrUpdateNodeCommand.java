@@ -58,6 +58,7 @@ import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.transport.CommandContext;
 import org.apache.sling.ide.transport.Repository.CommandExecutionFlag;
+import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.RepositoryPath;
 import org.apache.sling.ide.transport.ResourceProxy;
 
@@ -99,7 +100,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         if (root != null) {
             return root;
         }
-        return getInlineWritePaths().contains(getPath().addChild(JCR_CONTENT)) ? getPath() : null;
+        return CommandBatches.contentRootForUpdate(getPath(), getInlineWritePaths());
     }
 
     /** {@inheritDoc} */
@@ -161,7 +162,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
             updateNode(node, resource, execution);
         }
         if (included) {
-            processDeletedNodes(node, resource);
+            processDeletedNodes(node, resource, execution);
         }
 
         for (ResourceProxy child : resource.getCoveredChildren()) {
@@ -174,7 +175,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         return filter == null || filter.filter(path) == FilterResult.ALLOW;
     }
 
-    private void processDeletedNodes(Node node, ResourceProxy resource2) throws RepositoryException {
+    private void processDeletedNodes(Node node, ResourceProxy resource2, Execution execution) throws RepositoryException {
 
         // TODO - we probably don't support SNS here ( and in other places as well )
 
@@ -199,13 +200,16 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
             if (resourceChildrenPaths.containsKey(childRepositoryPath)) {
                 // Do not alter the children of an excluded ancestor or of a separate aggregate.
                 if (isIncluded(childRepositoryPath) && resource2.covers(childRepositoryPath)) {
-                    processDeletedNodes(child, resourceChildrenPaths.get(childRepositoryPath));
+                    processDeletedNodes(child, resourceChildrenPaths.get(childRepositoryPath), execution);
                 }
                 continue;
             }
 
             if (!isIncluded(childRepositoryPath)) {
                 getLogger().trace("Not deleting node at {0} since it is not included in the filter", child.getPath());
+                continue;
+            }
+            if (DavExWrites.isPendingAutoCreatedChild(child, execution)) {
                 continue;
             }
             
@@ -275,7 +279,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         
         String primaryType = (String) resource.getProperties().get(JcrConstants.JCR_PRIMARYTYPE);
         if (primaryType != null && !node.getPrimaryNodeType().getName().equals(primaryType) && node.getDepth() != 0) {
-            DavExWrites.setPrimaryType(node, primaryType);
+            DavExWrites.setPrimaryType(node, primaryType, execution);
             getLogger().trace("Set new primary type {0} for node at {1}", primaryType, node.getPath());
         }
 

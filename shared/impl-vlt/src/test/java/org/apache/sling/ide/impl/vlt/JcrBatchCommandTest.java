@@ -20,6 +20,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
@@ -36,6 +37,7 @@ import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
 import org.apache.http.entity.mime.content.InputStreamBody;
+import org.apache.jackrabbit.commons.cnd.CndImporter;
 import org.apache.jackrabbit.server.remoting.davex.JcrRemotingServlet;
 import org.apache.jackrabbit.spi.QValue;
 import org.apache.jackrabbit.vault.davex.DAVExRepositoryFactory;
@@ -184,6 +186,19 @@ public class JcrBatchCommandTest {
      */
     @Test
     public void davExStagesTypeDependentPropertiesAndOrdering() throws Exception {
+        CndImporter.registerNodeTypes(new StringReader("<review='urn:review'>\n"
+                + "[review:metadata] > nt:unstructured\n"
+                + "- title (string) = 'default' autocreated\n"
+                + "+ review:details (nt:unstructured) = nt:unstructured autocreated\n"
+                + "[review:mixin] mixin\n"
+                + "+ review:optional (nt:unstructured) = nt:unstructured autocreated\n"
+                + "[review:typed] > nt:unstructured\n"
+                + "+ review:protected (nt:unstructured) = nt:unstructured autocreated protected\n"
+                + "+ review:metadata (review:metadata) = review:metadata autocreated\n"), observer);
+        Node existing = observer.getRootNode().addNode("target", "nt:unstructured");
+        existing.addMixin("review:mixin");
+        existing.getNode("review:optional").remove();
+        existing.addNode("obsolete", "nt:unstructured");
         Node folder = observer.getRootNode().addNode("folder", "nt:folder");
         folder.addNode("a", "nt:folder");
         folder.addNode("b", "nt:folder");
@@ -253,6 +268,47 @@ public class JcrBatchCommandTest {
             Assert.assertEquals("b", children.nextNode().getName());
             Assert.assertEquals("a", children.nextNode().getName());
             Assert.assertEquals(data, readOriginal());
+
+            RepositoryPath targetPath = new RepositoryPath("/target");
+            ResourceProxy target = new ResourceProxy(targetPath);
+            target.addProperty("jcr:primaryType", "review:typed");
+            ResourceProxy metadata = new ResourceProxy(targetPath.addChild("review:metadata"));
+            metadata.addProperty("jcr:primaryType", "review:metadata");
+            metadata.addProperty("title", "updated");
+            ResourceProxy details = new ResourceProxy(metadata.getPath().addChild("review:details"));
+            details.addProperty("description", "nested");
+            metadata.addChild(details);
+            target.addChild(metadata);
+            Command<Void> updateTarget = new AddOrUpdateNodeCommand(client, credentials, new CommandContext(null),
+                    null, target, new Slf4jLogger());
+            Command<Void> checkMixinChild = new JcrCommand<Void>(client, credentials,
+                    targetPath.addChild("review:optional"), new Slf4jLogger()) {
+                @Override
+                protected Void execute0(Session session) throws RepositoryException {
+                    Assert.assertFalse(session.nodeExists("/target/review:optional"));
+                    return null;
+                }
+            };
+            rejected = new JcrBatchCommand(client, credentials, List.of(updateTarget, invalid),
+                    new Slf4jLogger()).execute();
+            Assert.assertFalse(rejected.isSuccess());
+            Assert.assertTrue(rejected.toString(), rejected.toString().contains("attribute"));
+            observer.refresh(false);
+            Assert.assertEquals("nt:unstructured", observer.getNode("/target").getPrimaryNodeType().getName());
+            Assert.assertFalse(observer.nodeExists("/target/review:metadata"));
+            Assert.assertFalse(observer.nodeExists("/target/review:optional"));
+            Assert.assertTrue(observer.nodeExists("/target/obsolete"));
+
+            new JcrBatchCommand(client, credentials, List.of(updateTarget, checkMixinChild),
+                    new Slf4jLogger()).execute().get();
+            observer.refresh(false);
+            Node updated = observer.getNode("/target");
+            Assert.assertEquals("review:typed", updated.getPrimaryNodeType().getName());
+            Assert.assertEquals("updated", updated.getProperty("review:metadata/title").getString());
+            Assert.assertEquals("nested", updated.getProperty("review:metadata/review:details/description").getString());
+            Assert.assertTrue(updated.hasNode("review:protected"));
+            Assert.assertFalse(updated.hasNode("review:optional"));
+            Assert.assertFalse(updated.hasNode("obsolete"));
         } finally {
             server.stop();
         }

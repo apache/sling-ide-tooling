@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 import org.apache.jackrabbit.vault.fs.io.DocViewParser;
 import org.apache.jackrabbit.vault.fs.io.DocViewParser.XmlParseException;
 import org.apache.sling.ide.transport.RepositoryPath;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.transport.ResourceProxy;
 import org.hamcrest.Description;
 import org.hamcrest.Matcher;
@@ -80,14 +81,14 @@ public class ResourceProxyParserHandlerTest {
         ResourceProxyParserHandler full = new ResourceProxyParserHandler();
         new DocViewParser().parse(rootPath.asString(), new InputSource(new ByteArrayInputStream(xml)), full);
 
-        ResourceProxy structure = DocViewStructure.read(rootPath, new ByteArrayInputStream(xml));
+        SerializationStructure structure = DocViewStructure.read(rootPath, new ByteArrayInputStream(xml));
 
-        assertThat(structure.getProperties().get("jcr:primaryType"), is((Object) "nt:unstructured"));
+        assertThat(structure.getPrimaryType(), is("nt:unstructured"));
         List<RepositoryPath> covered = full.getRoot().getCoveredChildren().stream()
                 .map(ResourceProxy::getPath).collect(Collectors.toList());
         assertThat(covered, is(List.of(rootPath.addChild("mixins"), rootPath.addChild("dates"),
                 rootPath.addChild("escaped"))));
-        assertThat(structure.getCoveredChildren().stream().map(ResourceProxy::getPath).collect(Collectors.toList()),
+        assertThat(structure.getCoveredChildren().stream().map(SerializationStructure::getPath).collect(Collectors.toList()),
                 is(covered));
     }
 
