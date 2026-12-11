@@ -103,7 +103,7 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory, SyncBatchP
                 SerializationKind.FOLDER);
         
         NodeData coveringParentData = findSerializationDataFromCoveringParent(resource, resourceLocalPath,
-                serializationFile.getLocalPath(), file -> new NodeData(serializationManager.readSerializationData(file)));
+                serializationFile.getLocalPath(), this::readContent);
         if (coveringParentData != null) {
             logger.trace("Found covering resource data ( repository path = {0} ) for resource at {1},  skipping deletion and performing an update instead",
                             coveringParentData.path(), resource.getLocalPath());
@@ -134,7 +134,7 @@ public class DefaultSyncCommandFactory implements SyncCommandFactory, SyncBatchP
 
     private Descriptor describeAddOrUpdate(WorkspaceResource resource) throws IOException {
         Selection selected = select(resource, true,
-                file -> new NodeData(serializationManager.readSerializationStructure(file)),
+                this::readStructure,
                 (path, type) -> new NodeData(new SerializationStructure(path, type, List.of())));
         if (selected == null) {
             return null;
@@ -243,7 +243,7 @@ localFile);
    private ResourceAndInfo buildResourceAndInfo(WorkspaceResource resource, Repository repository,
            boolean publishIncludedDescendants) throws IOException {
        Selection selected = select(resource, publishIncludedDescendants,
-               file -> new NodeData(serializationManager.readSerializationData(file)),
+               this::readContent,
                (path, type) -> new NodeData(new ResourceProxy(path, Collections.singletonMap(
                        Repository.JCR_PRIMARY_TYPE, (Object) type))));
        if (selected == null) {
@@ -256,6 +256,21 @@ localFile);
            normaliseResourceChildren(selected.serializationFile, selected.node.content, repository);
        }
        return new ResourceAndInfo(selected.node.content, selected.info);
+   }
+
+   private NodeData readContent(WorkspaceFile file) throws IOException {
+       return new NodeData(requireSerialization(file, serializationManager.readSerializationData(file)));
+   }
+
+   private NodeData readStructure(WorkspaceFile file) throws IOException {
+       return new NodeData(requireSerialization(file, serializationManager.readSerializationStructure(file)));
+   }
+
+   private static <T> T requireSerialization(WorkspaceFile file, T data) throws IOException {
+       if (data == null) {
+           throw new IOException("Serialization file is no longer available: " + file.getPathRelativeToSyncDir());
+       }
+       return data;
    }
 
    private Selection select(WorkspaceResource resource, boolean publishIncludedDescendants,

@@ -60,6 +60,7 @@ final class DavExWrites {
             Name type = client.getNamePathResolver().getQName(primaryType);
             // JCR2SPI 2.20.6 stages the type change but still validates properties and ordering against the old type.
             state.merge(new PendingType(state, type), true);
+            execution.retainRetypedNode(state);
             addAutoCreatedChildren(client, state, type, execution);
         }
     }
@@ -102,6 +103,28 @@ final class DavExWrites {
         ItemState state = client.getHierarchyManager()
                 .getNodeState(client.getNamePathResolver().getQPath(child.getPath()));
         return execution.isPendingState(state);
+    }
+
+    // SetPrimaryType creates these properties on the server, but DAVEx does not expose them before save.
+    static boolean isPendingProtectedProperty(Node node, String property, Execution execution)
+            throws RepositoryException {
+        if (!execution.hasPendingPrimaryTypes() || !(execution.session instanceof SessionImpl)) {
+            return false;
+        }
+        SessionImpl client = (SessionImpl) execution.session;
+        NodeState state = client.getHierarchyManager()
+                .getNodeState(client.getNamePathResolver().getQPath(node.getPath()));
+        if (!execution.hasPendingPrimaryType(state)) {
+            return false;
+        }
+        Name name = client.getNamePathResolver().getQName(property);
+        for (QPropertyDefinition definition : client.getEffectiveNodeTypeProvider()
+                .getEffectiveNodeType(new Name[] { state.getNodeTypeName() }).getNamedQPropertyDefinitions(name)) {
+            if (definition.isAutoCreated() && definition.isProtected()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

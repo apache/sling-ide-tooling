@@ -209,7 +209,8 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
                 getLogger().trace("Not deleting node at {0} since it is not included in the filter", child.getPath());
                 continue;
             }
-            if (DavExWrites.isPendingAutoCreatedChild(child, execution)) {
+            if (DavExWrites.isPendingAutoCreatedChild(child, execution)
+                    && child.getDefinition().isProtected()) {
                 continue;
             }
             
@@ -298,9 +299,10 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
 
             if (node.hasProperty(propertyName)) {
                 property = node.getProperty(propertyName);
-            }
-
-            if (property != null && property.getDefinition().isProtected()) {
+                if (property.getDefinition().isProtected()) {
+                    continue;
+                }
+            } else if (DavExWrites.isPendingProtectedProperty(node, propertyName, execution)) {
                 continue;
             }
 

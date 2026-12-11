@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -188,17 +189,20 @@ public class JcrBatchCommandTest {
     public void davExStagesTypeDependentPropertiesAndOrdering() throws Exception {
         CndImporter.registerNodeTypes(new StringReader("<review='urn:review'>\n"
                 + "[review:metadata] > nt:unstructured\n"
+                + "- review:managed (string) = 'server' autocreated protected\n"
                 + "- title (string) = 'default' autocreated\n"
                 + "+ review:details (nt:unstructured) = nt:unstructured autocreated\n"
                 + "[review:mixin] mixin\n"
                 + "+ review:optional (nt:unstructured) = nt:unstructured autocreated\n"
                 + "[review:typed] > nt:unstructured\n"
+                + "+ review:omitted (nt:unstructured) = nt:unstructured autocreated\n"
                 + "+ review:protected (nt:unstructured) = nt:unstructured autocreated protected\n"
                 + "+ review:metadata (review:metadata) = review:metadata autocreated\n"), observer);
         Node existing = observer.getRootNode().addNode("target", "nt:unstructured");
         existing.addMixin("review:mixin");
         existing.getNode("review:optional").remove();
         existing.addNode("obsolete", "nt:unstructured");
+        observer.getRootNode().addNode("newFolderType", "nt:unstructured");
         Node folder = observer.getRootNode().addNode("folder", "nt:folder");
         folder.addNode("a", "nt:folder");
         folder.addNode("b", "nt:folder");
@@ -275,17 +279,20 @@ public class JcrBatchCommandTest {
             ResourceProxy metadata = new ResourceProxy(targetPath.addChild("review:metadata"));
             metadata.addProperty("jcr:primaryType", "review:metadata");
             metadata.addProperty("title", "updated");
+            metadata.addProperty("review:managed", "workspace");
             ResourceProxy details = new ResourceProxy(metadata.getPath().addChild("review:details"));
             details.addProperty("description", "nested");
             metadata.addChild(details);
             target.addChild(metadata);
             Command<Void> updateTarget = new AddOrUpdateNodeCommand(client, credentials, new CommandContext(null),
                     null, target, new Slf4jLogger());
-            Command<Void> checkMixinChild = new JcrCommand<Void>(client, credentials,
+            Command<Void> checkOmittedChildren = new JcrCommand<Void>(client, credentials,
                     targetPath.addChild("review:optional"), new Slf4jLogger()) {
                 @Override
                 protected Void execute0(Session session) throws RepositoryException {
                     Assert.assertFalse(session.nodeExists("/target/review:optional"));
+                    Assert.assertFalse(session.nodeExists("/target/review:omitted"));
+                    Assert.assertTrue(session.nodeExists("/target/review:protected"));
                     return null;
                 }
             };
@@ -299,16 +306,33 @@ public class JcrBatchCommandTest {
             Assert.assertFalse(observer.nodeExists("/target/review:optional"));
             Assert.assertTrue(observer.nodeExists("/target/obsolete"));
 
-            new JcrBatchCommand(client, credentials, List.of(updateTarget, checkMixinChild),
+            new JcrBatchCommand(client, credentials, List.of(updateTarget, checkOmittedChildren),
                     new Slf4jLogger()).execute().get();
             observer.refresh(false);
             Node updated = observer.getNode("/target");
             Assert.assertEquals("review:typed", updated.getPrimaryNodeType().getName());
             Assert.assertEquals("updated", updated.getProperty("review:metadata/title").getString());
+            Assert.assertEquals("server", updated.getProperty("review:metadata/review:managed").getString());
             Assert.assertEquals("nested", updated.getProperty("review:metadata/review:details/description").getString());
             Assert.assertTrue(updated.hasNode("review:protected"));
+            Assert.assertFalse(updated.hasNode("review:omitted"));
             Assert.assertFalse(updated.hasNode("review:optional"));
             Assert.assertFalse(updated.hasNode("obsolete"));
+
+            ResourceProxy retypedFolder = new ResourceProxy(new RepositoryPath("/newFolderType"));
+            retypedFolder.addProperty("jcr:primaryType", "sling:Folder");
+            Calendar localCreated = Calendar.getInstance();
+            localCreated.setTimeInMillis(0);
+            retypedFolder.addProperty("jcr:created", localCreated);
+            retypedFolder.addProperty("jcr:createdBy", "workspace");
+            new AddOrUpdateNodeCommand(client, credentials, new CommandContext(null), null,
+                    retypedFolder, new Slf4jLogger()).execute().get();
+            observer.refresh(false);
+            Node newFolder = observer.getNode("/newFolderType");
+            Assert.assertEquals("sling:Folder", newFolder.getPrimaryNodeType().getName());
+            Assert.assertNotEquals(0, newFolder.getProperty("jcr:created").getDate().getTimeInMillis());
+            Assert.assertNotEquals("workspace", newFolder.getProperty("jcr:createdBy").getString());
+
         } finally {
             server.stop();
         }

@@ -128,14 +128,24 @@ public final class CommandBatches {
         for (Entry<S> entry : entries) {
             Command<?> command = factory.create(entry.source);
             // A workspace edit can change which writes must commit together after planning.
-            if (command == null || !Objects.equals(entry.path, command.getPath())
-                    || !Objects.equals(entry.root, command.getBatchRoot()) || entry.kind != command.getKind()
-                    || !entry.coverage.equals(command.getInlineWritePaths())) {
-                throw new IOException("Publication plan changed for " + entry.path + "; retry the export");
+            if (command == null) {
+                throw new IOException("Publication plan changed for " + entry.path + ": no command was prepared");
             }
+            verifyPlannedValue(entry.path, "target path", entry.path, command.getPath());
+            verifyPlannedValue(entry.path, "batch root", entry.root, command.getBatchRoot());
+            verifyPlannedValue(entry.path, "command kind", entry.kind, command.getKind());
+            verifyPlannedValue(entry.path, "inline write paths", entry.coverage, command.getInlineWritePaths());
             commands.add(command);
         }
         return commands;
+    }
+
+    private static <T> void verifyPlannedValue(RepositoryPath path, String field, T expected, T actual)
+            throws IOException {
+        if (!Objects.equals(expected, actual)) {
+            throw new IOException("Publication plan changed for " + path + ": " + field
+                    + " was " + expected + " during planning but is " + actual + " during preparation");
+        }
     }
 
     private static <S> List<List<Entry<S>>> groupEntries(List<Entry<S>> entries) {

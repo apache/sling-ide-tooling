@@ -37,6 +37,7 @@ import javax.jcr.Session;
 import org.apache.sling.ide.content.sync.fs.impl.FSWorkspaceProject;
 import org.apache.sling.ide.impl.vlt.filter.VltFilterLocator;
 import org.apache.sling.ide.impl.vlt.serialization.VltSerializationManager;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.impl.DefaultSyncCommandFactory;
@@ -47,6 +48,7 @@ import org.apache.sling.ide.transport.FallbackNodeTypeRegistry;
 import org.apache.sling.ide.transport.NodeTypeRegistry;
 import org.apache.sling.ide.transport.ResourceProxy;
 import org.apache.sling.ide.transport.impl.DefaultBatcher;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -66,6 +68,7 @@ public class FilteredContentDeploymentIT {
     private VltRepository repository;
     private Path projectRoot;
     private int fullReads;
+    private boolean missingOnRead;
 
     @Before
     public void setUp() throws Exception {
@@ -79,9 +82,14 @@ public class FilteredContentDeploymentIT {
         project = new FSWorkspaceProject(projectRoot.toFile(), projectRoot.toFile(), new VltFilterLocator(locator));
         factory = new DefaultSyncCommandFactory(new VltSerializationManager(logger, locator) {
             @Override
+            public SerializationStructure readSerializationStructure(WorkspaceFile file) throws IOException {
+                return missingOnRead ? null : super.readSerializationStructure(file);
+            }
+
+            @Override
             public ResourceProxy readSerializationData(WorkspaceFile file) throws IOException {
                 fullReads++;
-                return super.readSerializationData(file);
+                return missingOnRead ? null : super.readSerializationData(file);
             }
         }, logger);
 
@@ -108,6 +116,21 @@ public class FilteredContentDeploymentIT {
         session = repositoryManager.getAdminSession();
         session.getRootNode().addNode("content", "sling:Folder");
         session.save();
+    }
+
+    /** Reports the selected file even if it disappears before parsing begins. */
+    @Test
+    public void reportsSerializationFileThatDisappearsDuringDiscovery() throws Exception {
+        WorkspaceFile file = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example"))
+                .getFile(new WorkspacePath(".content.xml"));
+        List<CommandBatches.PlannedBatch> planned = factory.plan(repository, List.of(file), Function.identity());
+        missingOnRead = true;
+
+        IOException discoveryError = Assert.assertThrows(IOException.class,
+                () -> factory.plan(repository, List.of(file), Function.identity()));
+        IOException preparationError = Assert.assertThrows(IOException.class, planned.get(0)::prepare);
+        Assert.assertTrue(discoveryError.getMessage(), discoveryError.getMessage().contains("content/example/.content.xml"));
+        assertEquals(discoveryError.getMessage(), preparationError.getMessage());
     }
 
     private void copyFixture(String fixturePath, Path target) throws IOException {

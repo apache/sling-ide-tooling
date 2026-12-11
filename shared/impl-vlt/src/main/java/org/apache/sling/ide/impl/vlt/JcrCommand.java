@@ -37,6 +37,7 @@ import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 
 import org.apache.jackrabbit.jcr2spi.state.ItemState;
+import org.apache.jackrabbit.jcr2spi.state.NodeState;
 import org.apache.jackrabbit.spi.QValue;
 import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.transport.Command;
@@ -126,6 +127,7 @@ public abstract class JcrCommand<T> implements Command<T> {
         final Session session;
         final List<QValue> binaries;
         private Set<ItemState> pendingStates;
+        private Set<NodeState> retypedNodes;
 
         private Execution(Session session, List<QValue> binaries) {
             this.session = session;
@@ -145,6 +147,21 @@ public abstract class JcrCommand<T> implements Command<T> {
 
         boolean isPendingState(ItemState state) {
             return pendingStates != null && pendingStates.contains(state);
+        }
+
+        void retainRetypedNode(NodeState state) {
+            if (retypedNodes == null) {
+                retypedNodes = Collections.newSetFromMap(new IdentityHashMap<>());
+            }
+            retypedNodes.add(state);
+        }
+
+        boolean hasPendingPrimaryTypes() {
+            return retypedNodes != null || hasPendingStates();
+        }
+
+        boolean hasPendingPrimaryType(NodeState state) {
+            return (retypedNodes != null && retypedNodes.contains(state)) || isPendingState(state);
         }
     }
 

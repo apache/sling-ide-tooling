@@ -182,6 +182,8 @@ public class CommandBatchesTest {
 
         IOException error = Assert.assertThrows(IOException.class, batch::prepare);
         Assert.assertTrue(error.getMessage().contains("/a/original"));
+        Assert.assertTrue(error.getMessage(), error.getMessage().contains("batch root"));
+        Assert.assertFalse(error.getMessage(), error.getMessage().contains("retry"));
     }
 
     private Command<Void> command(String path, String root, Kind kind) {
