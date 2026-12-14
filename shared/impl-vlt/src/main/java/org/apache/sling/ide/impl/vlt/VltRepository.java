@@ -16,6 +16,8 @@
  */
 package org.apache.sling.ide.impl.vlt;
 
+import java.util.List;
+
 import javax.jcr.Credentials;
 import javax.jcr.RepositoryException;
 
@@ -96,6 +98,14 @@ public class VltRepository implements Repository {
     @Override
     public Command<Void> newDeleteNodeCommand(RepositoryPath path) {
         return new DeleteNodeCommand(jcrRepo, credentials, path, logger);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Command<Void> newBatchCommand(List<Command<?>> commands) {
+        return new JcrBatchCommand(jcrRepo, credentials, commands, logger);
     }
 
     @Override
