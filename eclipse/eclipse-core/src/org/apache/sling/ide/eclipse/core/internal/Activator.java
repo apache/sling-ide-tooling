@@ -27,6 +27,7 @@ import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.osgi.OsgiClientFactory;
 import org.apache.sling.ide.serialization.SerializationManager;
 import org.apache.sling.ide.sync.content.SyncCommandFactory;
+import org.apache.sling.ide.sync.content.SyncBatchPlanner;
 import org.apache.sling.ide.transport.BatcherFactory;
 import org.apache.sling.ide.transport.RepositoryFactory;
 import org.eclipse.core.runtime.Plugin;
@@ -58,6 +59,7 @@ public class Activator extends Plugin {
     private ExtendedServiceTracker<BatcherFactory> batcherFactoryLocator;
     private ExtendedServiceTracker<SourceReferenceResolver> sourceReferenceLocator;
     private ExtendedServiceTracker<SyncCommandFactory> commandFactory;
+    private ExtendedServiceTracker<SyncBatchPlanner> batchPlanner;
     
     private Preferences preferences;
 
@@ -73,6 +75,7 @@ public class Activator extends Plugin {
         batcherFactoryLocator = new ExtendedServiceTracker<>(context, BatcherFactory.class);
         sourceReferenceLocator = new ExtendedServiceTracker<>(context, SourceReferenceResolver.class);
         commandFactory = new ExtendedServiceTracker<>(context, SyncCommandFactory.class);
+        batchPlanner = new ExtendedServiceTracker<>(context, SyncBatchPlanner.class);
 	}
 
 	/*
@@ -90,6 +93,7 @@ public class Activator extends Plugin {
         batcherFactoryLocator.close();
         sourceReferenceLocator.close();
         commandFactory.close();
+        batchPlanner.close();
 
         plugin = null;
 		super.stop(context);
@@ -134,6 +138,11 @@ public class Activator extends Plugin {
     
     public SyncCommandFactory getCommandFactory() {
         return commandFactory.getNotNull();
+    }
+
+    /** @return the service that plans atomic workspace publication groups */
+    public SyncBatchPlanner getBatchPlanner() {
+        return batchPlanner.getNotNull();
     }
     
     /**

@@ -16,6 +16,8 @@
  */
 package org.apache.sling.ide.transport;
 
+import java.util.List;
+
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 
 public interface Repository {
@@ -107,6 +109,18 @@ public interface Repository {
     Command<Void> newReorderChildNodesCommand(ResourceProxy resourceProxy);
 	
     Command<Void> newDeleteNodeCommand(RepositoryPath path);
+
+    /**
+     * Creates a command that stages the supplied commands in order and commits them atomically.
+     *
+     * <p>Commands must have been created by this repository. If staging or the commit fails,
+     * none of the batch's changes are persisted; previously committed batches are unaffected.</p>
+     *
+     * @param commands commands in execution order, must not be null or contain nulls
+     * @return a command which commits the complete group or reports its failure
+     * @throws IllegalArgumentException if a command belongs to another repository or execution context
+     */
+    Command<Void> newBatchCommand(List<Command<?>> commands);
  
     /**
      * Retrieves information about the resource located at <tt>path</tt> and its direct descendants

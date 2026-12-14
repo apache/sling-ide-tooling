@@ -37,7 +37,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import javax.jcr.Binary;
 import javax.jcr.Credentials;
 import javax.jcr.Node;
 import javax.jcr.NodeIterator;
@@ -59,6 +58,7 @@ import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.transport.CommandContext;
 import org.apache.sling.ide.transport.Repository.CommandExecutionFlag;
+import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.RepositoryPath;
 import org.apache.sling.ide.transport.ResourceProxy;
 
@@ -79,33 +79,61 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
     }
 
     @Override
-    protected Void execute0(Session session) throws RepositoryException, IOException {
+    protected Void stage(Execution execution) throws RepositoryException, IOException {
 
-        Set<RepositoryPath> requiredAncestors = new HashSet<>();
+        Set<RepositoryPath> writablePaths = new HashSet<>();
         if (context.filter() != null) {
-            collectRequiredAncestors(resource, requiredAncestors);
+            collectWritablePaths(resource, writablePaths);
         }
-        update(resource, session, requiredAncestors);
+        update(resource, execution, writablePaths);
         return null;
     }
 
-    private boolean collectRequiredAncestors(ResourceProxy resource, Set<RepositoryPath> requiredAncestors) {
-        boolean hasIncludedDescendant = false;
-        for (ResourceProxy child : resource.getCoveredChildren()) {
-            hasIncludedDescendant |= collectRequiredAncestors(child, requiredAncestors);
+    /**
+     * Includes inline content in its owning aggregate's commit.
+     *
+     * @return the outer content root, or this command's root when it also writes covered content
+     */
+    @Override
+    public RepositoryPath getBatchRoot() {
+        RepositoryPath root = super.getBatchRoot();
+        if (root != null) {
+            return root;
         }
-        if (hasIncludedDescendant) {
-            requiredAncestors.add(resource.getPath());
-        }
-        return hasIncludedDescendant || isIncluded(resource.getPath());
+        return CommandBatches.contentRootForUpdate(getPath(), getInlineWritePaths());
     }
 
-    private void update(ResourceProxy resource, Session session, Set<RepositoryPath> requiredAncestors)
+    /** {@inheritDoc} */
+    @Override
+    public Set<RepositoryPath> getInlineWritePaths() {
+        if (getFlags().contains(CommandExecutionFlag.CREATE_ONLY_WHEN_MISSING)) {
+            return Set.of();
+        }
+        Set<RepositoryPath> paths = new HashSet<>();
+        collectWritablePaths(resource, paths);
+        paths.remove(getPath());
+        return paths;
+    }
+
+    // An excluded parent can still be created to reach an included inline descendant.
+    private boolean collectWritablePaths(ResourceProxy resource, Set<RepositoryPath> paths) {
+        boolean written = isIncluded(resource.getPath());
+        for (ResourceProxy child : resource.getCoveredChildren()) {
+            written |= collectWritablePaths(child, paths);
+        }
+        if (written) {
+            paths.add(resource.getPath());
+        }
+        return written;
+    }
+
+    private void update(ResourceProxy resource, Execution execution, Set<RepositoryPath> writablePaths)
             throws RepositoryException, IOException {
 
+        Session session = execution.session;
         boolean included = isIncluded(resource.getPath());
         boolean createOnly = getFlags().contains(CommandExecutionFlag.CREATE_ONLY_WHEN_MISSING);
-        if (!included && !createOnly && !requiredAncestors.contains(resource.getPath())) {
+        if (!included && !createOnly && !writablePaths.contains(resource.getPath())) {
             return;
         }
 
@@ -131,14 +159,14 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
 
         // An uncovered ancestor supplies metadata only when it needs to be created.
         if (included || !nodeExists) {
-            updateNode(node, resource);
+            updateNode(node, resource, execution);
         }
         if (included) {
-            processDeletedNodes(node, resource);
+            processDeletedNodes(node, resource, execution);
         }
 
         for (ResourceProxy child : resource.getCoveredChildren()) {
-            update(child, session, requiredAncestors);
+            update(child, execution, writablePaths);
         }
     }
 
@@ -147,7 +175,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         return filter == null || filter.filter(path) == FilterResult.ALLOW;
     }
 
-    private void processDeletedNodes(Node node, ResourceProxy resource2) throws RepositoryException {
+    private void processDeletedNodes(Node node, ResourceProxy resource2, Execution execution) throws RepositoryException {
 
         // TODO - we probably don't support SNS here ( and in other places as well )
 
@@ -172,13 +200,17 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
             if (resourceChildrenPaths.containsKey(childRepositoryPath)) {
                 // Do not alter the children of an excluded ancestor or of a separate aggregate.
                 if (isIncluded(childRepositoryPath) && resource2.covers(childRepositoryPath)) {
-                    processDeletedNodes(child, resourceChildrenPaths.get(childRepositoryPath));
+                    processDeletedNodes(child, resourceChildrenPaths.get(childRepositoryPath), execution);
                 }
                 continue;
             }
 
             if (!isIncluded(childRepositoryPath)) {
                 getLogger().trace("Not deleting node at {0} since it is not included in the filter", child.getPath());
+                continue;
+            }
+            if (DavExWrites.isPendingAutoCreatedChild(child, execution)
+                    && child.getDefinition().isProtected()) {
                 continue;
             }
             
@@ -210,10 +242,10 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         }
     }
 
-    private void updateNode(Node node, ResourceProxy resource) throws RepositoryException, IOException {
+    private void updateNode(Node node, ResourceProxy resource, Execution execution) throws RepositoryException, IOException {
 
         if (new RepositoryPath(node.getPath()).equals(getPath()) && fileInfo != null) {
-            updateFileLikeNodeTypes(node);
+            updateFileLikeNodeTypes(node, execution);
         }
 
         Set<String> propertiesToRemove = new HashSet<>();
@@ -248,8 +280,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         
         String primaryType = (String) resource.getProperties().get(JcrConstants.JCR_PRIMARYTYPE);
         if (primaryType != null && !node.getPrimaryNodeType().getName().equals(primaryType) && node.getDepth() != 0) {
-            node.setPrimaryType(primaryType);
-            session.save();
+            DavExWrites.setPrimaryType(node, primaryType, execution);
             getLogger().trace("Set new primary type {0} for node at {1}", primaryType, node.getPath());
         }
 
@@ -268,9 +299,10 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
 
             if (node.hasProperty(propertyName)) {
                 property = node.getProperty(propertyName);
-            }
-
-            if (property != null && property.getDefinition().isProtected()) {
+                if (property.getDefinition().isProtected()) {
+                    continue;
+                }
+            } else if (DavExWrites.isPendingProtectedProperty(node, propertyName, execution)) {
                 continue;
             }
 
@@ -399,7 +431,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
         }
     }
 
-    private void updateFileLikeNodeTypes(Node node) throws RepositoryException, IOException {
+    private void updateFileLikeNodeTypes(Node node, Execution execution) throws RepositoryException, IOException {
         // TODO - better handling of file-like nodes - perhaps we need to know the SerializationKind here
         // TODO - avoid IO
         if (!hasFileLikePrimaryNodeType(node)) {
@@ -422,8 +454,7 @@ public class AddOrUpdateNodeCommand extends JcrCommand<Void> {
 
         
         try (InputStream inputStream = fileInfo.getContents()) {
-            Binary binary = node.getSession().getValueFactory().createBinary(inputStream);
-            contentNode.setProperty(JCR_DATA, binary);
+            DavExWrites.setBinary(contentNode, JCR_DATA, inputStream, execution.binaries);
             // TODO: might have to be done differently since the client and server's clocks can differ
             // and the last_modified should maybe be taken from the server's time..
             contentNode.setProperty(JCR_LASTMODIFIED, Calendar.getInstance());

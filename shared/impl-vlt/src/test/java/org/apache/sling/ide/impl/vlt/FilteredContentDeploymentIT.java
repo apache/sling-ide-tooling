@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.function.Function;
 
 import javax.jcr.Credentials;
 import javax.jcr.Node;
@@ -35,15 +37,18 @@ import javax.jcr.Session;
 import org.apache.sling.ide.content.sync.fs.impl.FSWorkspaceProject;
 import org.apache.sling.ide.impl.vlt.filter.VltFilterLocator;
 import org.apache.sling.ide.impl.vlt.serialization.VltSerializationManager;
+import org.apache.sling.ide.serialization.SerializationStructure;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.impl.DefaultSyncCommandFactory;
 import org.apache.sling.ide.transport.Command;
+import org.apache.sling.ide.transport.CommandBatches;
 import org.apache.sling.ide.transport.CommandContext;
 import org.apache.sling.ide.transport.FallbackNodeTypeRegistry;
 import org.apache.sling.ide.transport.NodeTypeRegistry;
 import org.apache.sling.ide.transport.ResourceProxy;
 import org.apache.sling.ide.transport.impl.DefaultBatcher;
+import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -62,6 +67,8 @@ public class FilteredContentDeploymentIT {
     private FSWorkspaceProject project;
     private VltRepository repository;
     private Path projectRoot;
+    private int fullReads;
+    private boolean missingOnRead;
 
     @Before
     public void setUp() throws Exception {
@@ -73,7 +80,18 @@ public class FilteredContentDeploymentIT {
         Slf4jLogger logger = new Slf4jLogger();
         VaultFsLocator locator = new VaultFsLocatorImpl();
         project = new FSWorkspaceProject(projectRoot.toFile(), projectRoot.toFile(), new VltFilterLocator(locator));
-        factory = new DefaultSyncCommandFactory(new VltSerializationManager(logger, locator), logger);
+        factory = new DefaultSyncCommandFactory(new VltSerializationManager(logger, locator) {
+            @Override
+            public SerializationStructure readSerializationStructure(WorkspaceFile file) throws IOException {
+                return missingOnRead ? null : super.readSerializationStructure(file);
+            }
+
+            @Override
+            public ResourceProxy readSerializationData(WorkspaceFile file) throws IOException {
+                fullReads++;
+                return missingOnRead ? null : super.readSerializationData(file);
+            }
+        }, logger);
 
         Repository jcrRepository = repositoryManager.getRepository();
         Credentials credentials = repositoryManager.getAdminCredentials();
@@ -88,11 +106,31 @@ public class FilteredContentDeploymentIT {
                     ResourceProxy resource, CommandExecutionFlag... flags) {
                 return new AddOrUpdateNodeCommand(jcrRepository, credentials, context, file, resource, logger, flags);
             }
+
+            @Override
+            public Command<Void> newBatchCommand(List<Command<?>> commands) {
+                return new JcrBatchCommand(jcrRepository, credentials, commands, logger);
+            }
         };
 
         session = repositoryManager.getAdminSession();
         session.getRootNode().addNode("content", "sling:Folder");
         session.save();
+    }
+
+    /** Reports the selected file even if it disappears before parsing begins. */
+    @Test
+    public void reportsSerializationFileThatDisappearsDuringDiscovery() throws Exception {
+        WorkspaceFile file = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example"))
+                .getFile(new WorkspacePath(".content.xml"));
+        List<CommandBatches.PlannedBatch> planned = factory.plan(repository, List.of(file), Function.identity());
+        missingOnRead = true;
+
+        IOException discoveryError = Assert.assertThrows(IOException.class,
+                () -> factory.plan(repository, List.of(file), Function.identity()));
+        IOException preparationError = Assert.assertThrows(IOException.class, planned.get(0)::prepare);
+        Assert.assertTrue(discoveryError.getMessage(), discoveryError.getMessage().contains("content/example/.content.xml"));
+        assertEquals(discoveryError.getMessage(), preparationError.getMessage());
     }
 
     private void copyFixture(String fixturePath, Path target) throws IOException {
@@ -125,7 +163,16 @@ public class FilteredContentDeploymentIT {
         parent.addNode("sibling", "sling:Folder").setProperty("jcr:title", "Server sibling");
         session.save();
 
-        publish(false);
+        WorkspaceFile contentXml = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example"))
+                .getFile(new WorkspacePath(".content.xml"));
+        List<CommandBatches.PlannedBatch> groups = factory.plan(repository, List.of(contentXml), Function.identity());
+        assertEquals(1, groups.size());
+        assertEquals(0, fullReads);
+        List<Command<?>> commands = groups.get(0).prepare();
+        assertEquals(1, commands.size());
+        assertEquals(1, fullReads);
+        commands.get(0).execute().get();
+        session.refresh(false);
 
         assertEquals("sling:Folder", parent.getPrimaryNodeType().getName());
         assertEquals("Server parent", parent.getProperty("jcr:title").getString());
@@ -146,14 +193,57 @@ public class FilteredContentDeploymentIT {
         WorkspaceFile binary = localFolder.getFile(new WorkspacePath("file"));
         WorkspaceFile contentXml = localFolder.getFile(new WorkspacePath("file.dir/.content.xml"));
         // A manual export visits the primary file before it descends into the sidecar.
-        factory.newCommandForAddedOrUpdatedResource(repository, binary).execute().get();
-        factory.newCommandForAddedOrUpdatedResource(repository, contentXml).execute().get();
+        List<CommandBatches.PlannedBatch> batches = factory.plan(repository, List.of(binary, contentXml),
+                Function.identity());
+        assertEquals(0, fullReads);
+        for (CommandBatches.PlannedBatch batch : batches) {
+            repository.newBatchCommand(batch.prepare()).execute().get();
+        }
         session.refresh(false);
 
         Node content = session.getNode("/content/example/file/jcr:content");
         assertEquals("text/plain", content.getProperty("jcr:mimeType").getString());
         try (InputStream data = content.getProperty("jcr:data").getBinary().getStream()) {
             assertEquals("primary file", new String(data.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    /**
+     * Publishes serialized metadata and separate original/rendition files in one asset group.
+     */
+    @Test
+    public void publishesAssetMetadataAndBinariesInOneGroup() throws Exception {
+        copyFixture("extended-file/filter.xml", projectRoot.resolve("META-INF/vault/filter.xml"));
+        Path assetRoot = projectRoot.resolve("jcr_root/content/example/asset");
+        copyFixture("asset.content.xml", assetRoot.resolve(".content.xml"));
+        Path renditions = Files.createDirectories(assetRoot.resolve("_jcr_content/renditions"));
+        Files.writeString(renditions.resolve("original"), "original binary");
+        Files.writeString(renditions.resolve("web"), "rendition binary");
+        session.getNode("/content").addNode("example", "sling:Folder");
+        session.save();
+
+        var asset = project.getSyncDirectory().getDirectory(new WorkspacePath("content/example/asset"));
+        List<WorkspaceFile> files = List.of(asset.getFile(new WorkspacePath(".content.xml")),
+                asset.getFile(new WorkspacePath("_jcr_content/renditions/original")),
+                asset.getFile(new WorkspacePath("_jcr_content/renditions/web")));
+        List<CommandBatches.PlannedBatch> groups = factory.plan(repository, files, Function.identity());
+        assertEquals(1, groups.size());
+        assertEquals(0, fullReads);
+
+        // Preparation also verifies that discovery agrees with the full parser about inline coverage.
+        repository.newBatchCommand(groups.get(0).prepare()).execute().get();
+        assertEquals(1, fullReads);
+
+        session.refresh(false);
+        Node assetContent = session.getNode("/content/example/asset/jcr:content");
+        assertEquals("Asset metadata", assetContent.getProperty("jcr:title").getString());
+        assertFalse(assetContent.hasNode("invalidDate"));
+        for (String name : List.of("original", "web")) {
+            Node content = session.getNode("/content/example/asset/jcr:content/renditions/" + name + "/jcr:content");
+            try (InputStream data = content.getProperty("jcr:data").getBinary().getStream()) {
+                assertEquals(name.equals("original") ? "original binary" : "rendition binary",
+                        new String(data.readAllBytes(), StandardCharsets.UTF_8));
+            }
         }
     }
 

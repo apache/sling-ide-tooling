@@ -22,6 +22,7 @@ import org.apache.sling.ide.log.Logger;
 import org.apache.sling.ide.osgi.OsgiClientFactory;
 import org.apache.sling.ide.serialization.SerializationManager;
 import org.apache.sling.ide.sync.content.SyncCommandFactory;
+import org.apache.sling.ide.sync.content.SyncBatchPlanner;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.jface.preference.IPreferenceStore;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
@@ -74,6 +75,11 @@ public class Activator extends AbstractUIPlugin {
     
     public SyncCommandFactory getCommandFactory() {
         return org.apache.sling.ide.eclipse.core.internal.Activator.getDefault().getCommandFactory();
+    }
+
+    /** @return the service that plans atomic workspace publication groups */
+    public SyncBatchPlanner getBatchPlanner() {
+        return org.apache.sling.ide.eclipse.core.internal.Activator.getDefault().getBatchPlanner();
     }
 
     @Override
