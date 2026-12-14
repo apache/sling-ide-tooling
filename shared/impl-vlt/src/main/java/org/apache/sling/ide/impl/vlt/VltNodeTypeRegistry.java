@@ -21,7 +21,6 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 
-import javax.jcr.Session;
 import javax.jcr.nodetype.NodeType;
 
 import org.apache.sling.ide.transport.NodeTypeRegistry;
@@ -31,19 +30,8 @@ public class VltNodeTypeRegistry implements NodeTypeRegistry {
 
     private final Map<String, VltNodeType> nodeTypes;
 
-    public VltNodeTypeRegistry(VltRepository repo) throws RepositoryException {
-        VltNodeTypeFactory factory = new VltNodeTypeFactory();
-        try {
-            Session session = repo.login();
-            try {
-                factory.init(session.getWorkspace().getNodeTypeManager());
-            } finally {
-                session.logout();
-            }
-        } catch (javax.jcr.RepositoryException e) {
-            throw new RepositoryException("Could not load JCR node types", e);
-        }
-        nodeTypes = factory.getNodeTypes();
+    VltNodeTypeRegistry(Map<String, VltNodeType> nodeTypes) {
+        this.nodeTypes = nodeTypes;
     }
     
     @Override

@@ -16,10 +16,6 @@
  */
 package org.apache.sling.ide.impl.vlt;
 
-import static org.easymock.EasyMock.createStrictMock;
-import static org.easymock.EasyMock.expect;
-import static org.easymock.EasyMock.replay;
-import static org.easymock.EasyMock.verify;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItems;
 import static org.hamcrest.Matchers.is;
@@ -31,7 +27,6 @@ import java.util.stream.Collectors;
 
 import javax.jcr.PropertyType;
 import javax.jcr.Session;
-import javax.jcr.Workspace;
 import javax.jcr.nodetype.NodeDefinition;
 import javax.jcr.nodetype.NodeType;
 import javax.jcr.nodetype.PropertyDefinition;
@@ -46,7 +41,7 @@ public class VltNodeTypeRegistryTest {
 
     @Test
     public void retainsDefinitionsThatDavExTreeTraversalCanLose() throws Exception {
-        VltNodeTypeRegistry registry = loadWithoutReadingRepositoryNodes();
+        VltNodeTypeRegistry registry = loadRegistry();
 
         // DAVEx traversal collapsed the two jcr:propertyDefinition siblings under mix:lifecycle.
         NodeType lifecycle = registry.getNodeType("mix:lifecycle");
@@ -64,7 +59,7 @@ public class VltNodeTypeRegistryTest {
 
     @Test
     public void preservesInheritedPropertyMetadataAndAllowedPrimaryTypes() throws Exception {
-        VltNodeTypeRegistry registry = loadWithoutReadingRepositoryNodes();
+        VltNodeTypeRegistry registry = loadRegistry();
 
         NodeType orderedFolder = registry.getNodeType("sling:OrderedFolder");
         assertThat(orderedFolder.hasOrderableChildNodes(), is(true));
@@ -76,28 +71,14 @@ public class VltNodeTypeRegistryTest {
         assertThat(registry.getAllowedPrimaryChildNodeTypes("nt:folder"), not(hasItems("sling:HierarchyNode")));
     }
 
-    private VltNodeTypeRegistry loadWithoutReadingRepositoryNodes() throws Exception {
-        Session source = repositoryManager.createAdminSession();
+    private VltNodeTypeRegistry loadRegistry() throws Exception {
+        VltNodeTypeFactory factory = new VltNodeTypeFactory();
+        Session session = repositoryManager.createAdminSession();
         try {
-            // Only the workspace's node-type API is available to the registry loader.
-            Session session = createStrictMock(Session.class);
-            Workspace workspace = createStrictMock(Workspace.class);
-            expect(session.getWorkspace()).andReturn(workspace);
-            expect(workspace.getNodeTypeManager()).andReturn(source.getWorkspace().getNodeTypeManager());
-            session.logout();
-            replay(session, workspace);
-
-            VltRepository repository = new VltRepository(null, null) {
-                @Override
-                Session login() {
-                    return session;
-                }
-            };
-            VltNodeTypeRegistry registry = new VltNodeTypeRegistry(repository);
-            verify(session, workspace);
-            return registry;
+            factory.init(session.getWorkspace().getNodeTypeManager());
         } finally {
-            source.logout();
+            session.logout();
         }
+        return new VltNodeTypeRegistry(factory.getNodeTypes());
     }
 }
