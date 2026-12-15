@@ -20,6 +20,7 @@ import java.util.List;
 
 import javax.jcr.Credentials;
 import javax.jcr.RepositoryException;
+import javax.jcr.Session;
 
 import org.apache.sling.ide.jcr.RepositoryUtils;
 import org.apache.sling.ide.log.Logger;
@@ -77,11 +78,18 @@ public class VltRepository implements Repository {
     }
 
     private void loadNodeTypeRegistry() {
+        VltNodeTypeFactory factory = new VltNodeTypeFactory();
         try {
-            ntRegistry = new VltNodeTypeRegistry(this);
-        } catch (org.apache.sling.ide.transport.RepositoryException e) {
-            throw new RuntimeException(e);
+            Session session = jcrRepo.login(credentials);
+            try {
+                factory.init(session.getWorkspace().getNodeTypeManager());
+            } finally {
+                session.logout();
+            }
+        } catch (RepositoryException e) {
+            throw new RuntimeException("Could not load JCR node types", e);
         }
+        ntRegistry = new VltNodeTypeRegistry(factory.getNodeTypes());
     }
 
     @Override
@@ -123,10 +131,6 @@ public class VltRepository implements Repository {
     	return new GetNodeCommand(jcrRepo, credentials, path, logger);
     }
 
-    Command<ResourceProxy> newListTreeNodeCommand(RepositoryPath path, int levels) {
-        return new ListTreeCommand(jcrRepo, credentials, path, levels, logger);
-    }
-    
     @Override
     public synchronized NodeTypeRegistry getNodeTypeRegistry() {
         if (repositoryInfo==null) {

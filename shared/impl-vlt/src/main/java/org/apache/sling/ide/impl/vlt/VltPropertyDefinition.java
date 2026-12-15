@@ -35,48 +35,6 @@ public class VltPropertyDefinition implements PropertyDefinition {
     private boolean fullTextSearchable;
     private boolean multiple;
     private boolean queryOrderable;
-    
-    //TODO: Current merge mechanism (or propertydefinition-inheritance) is not
-    // accurate - it should probably do that taking the input directly and
-    // apply the inheritance rules, rather than taking derived values and overwrite here..
-    void mergeFrom(VltPropertyDefinition pd) {
-        if (pd.declaringNodeType!=null) {
-            declaringNodeType = pd.declaringNodeType;
-        }
-        if (pd.onParentVersion!=0) {
-            onParentVersion = pd.onParentVersion;
-        }
-        if (pd.autoCreated) {
-            autoCreated = pd.autoCreated;
-        }
-        if (pd.isMandatory) {
-            isMandatory = pd.isMandatory;
-        }
-        if (pd.isProtected) {
-            isProtected = pd.isProtected;
-        }
-        if (pd.availableQueryOperators!=null) {
-            availableQueryOperators = pd.availableQueryOperators;
-        }
-        if (pd.defaultValues!=null) {
-            defaultValues = pd.defaultValues;
-        }
-        if (pd.requiredType!=0) {
-            requiredType = pd.requiredType;
-        }
-        if (pd.valueConstraints!=null) {
-            valueConstraints = pd.valueConstraints;
-        }
-        if (pd.fullTextSearchable) {
-            fullTextSearchable = pd.fullTextSearchable;
-        }
-        if (pd.multiple) {
-            multiple = pd.multiple;
-        }
-        if (pd.queryOrderable) {
-            queryOrderable = pd.queryOrderable;
-        }
-    }
 
     @Override
     public NodeType getDeclaringNodeType() {

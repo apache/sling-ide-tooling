@@ -16,11 +16,7 @@
  */
 package org.apache.sling.ide.impl.vlt;
 
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
-import java.util.LinkedList;
-import java.util.List;
 import java.util.Set;
 
 import javax.jcr.Value;
@@ -29,14 +25,12 @@ import javax.jcr.nodetype.NodeType;
 import javax.jcr.nodetype.NodeTypeIterator;
 import javax.jcr.nodetype.PropertyDefinition;
 
-import org.apache.sling.ide.transport.ResourceProxy;
-
 public class VltNodeType implements NodeType {
 
     private NodeDefinition[] declaredChildNodeDefinitions;
     private PropertyDefinition[] declaredPropertyDefinitions;
     private String[] declaredSupertypeNames;
-    private String name;
+    private final String name;
     private String primaryItemName;
     private boolean hasOrderableChildNodes;
     private boolean isAbstract;
@@ -46,44 +40,20 @@ public class VltNodeType implements NodeType {
     private NodeType[] declaredSupertypes;
     private PropertyDefinition[] propertyDefinitions;
     private NodeType[] superTypes;
-    
-    private Set<VltNodeType> directChildTypes = new HashSet<>();
     private Set<String> allowedChildNodeTypes;
-    private ResourceProxy resourceProxy;
 
-    VltNodeType(ResourceProxy resourceProxy) {
-        this.resourceProxy = resourceProxy;
-    }
-    
-    ResourceProxy getResourceProxy() {
-        return resourceProxy;
-    }
-    
-    void addSuperType(VltNodeType aSuperType) {
-        aSuperType.directChildTypes.add(this);
-    }
-    
-    Set<VltNodeType> getDirectChildTypes() {
-        return directChildTypes;
-    }
-
-    Set<VltNodeType> getAllKnownChildTypes() {
-        Set<VltNodeType> allKnownCTs = new HashSet<>();
-        allKnownCTs.add(this);
-        for (VltNodeType simpleVltNodeType : directChildTypes) {
-            allKnownCTs.addAll(simpleVltNodeType.getAllKnownChildTypes());
-        }
-        return allKnownCTs;
+    VltNodeType(String name) {
+        this.name = name;
     }
 
     void setAllowedPrimaryChildNodeTypes(Set<String> allowedChildNodeTypes) {
-        this.allowedChildNodeTypes = allowedChildNodeTypes;
+        this.allowedChildNodeTypes = Collections.unmodifiableSet(allowedChildNodeTypes);
     }
-    
+
     Set<String> getAllowedPrimaryChildNodeTypes() {
-        return Collections.unmodifiableSet(allowedChildNodeTypes);
+        return allowedChildNodeTypes;
     }
-    
+
     @Override
     public String toString() {
         return "[" + name + "]";
@@ -104,7 +74,7 @@ public class VltNodeType implements NodeType {
     }
     
     void setDeclaredPropertyDefinitions(PropertyDefinition[] pds) {
-        this.propertyDefinitions = pds;
+        this.declaredPropertyDefinitions = pds;
     }
 
     @Override
@@ -119,10 +89,6 @@ public class VltNodeType implements NodeType {
     @Override
     public String getName() {
         return name;
-    }
-    
-    void setName(String name) {
-        this.name = name;
     }
 
     @Override
@@ -207,21 +173,9 @@ public class VltNodeType implements NodeType {
 
     @Override
     public NodeDefinition[] getChildNodeDefinitions() {
-        List<NodeDefinition> childNodeDefs = new LinkedList<>();
-        childNodeDefs.addAll(Arrays.asList(getDeclaredChildNodeDefinitions()));
-        NodeType[] supers = getSupertypes();
-        if (supers!=null) {
-            for (int i = 0; i < supers.length; i++) {
-                NodeType aSuperNodeType = supers[i];
-                NodeDefinition[] superChildNodeDefs = aSuperNodeType.getChildNodeDefinitions();
-                if (superChildNodeDefs!=null) {
-                    childNodeDefs.addAll(Arrays.asList(superChildNodeDefs));
-                }
-            }
-        }
-        return childNodeDefs.toArray(new NodeDefinition[0]);
+        return childNodeDefinitions;
     }
-    
+
     void setChildNodeDefinitions(NodeDefinition[] childNodeDefinitions) {
         this.childNodeDefinitions = childNodeDefinitions;
     }
@@ -244,17 +198,7 @@ public class VltNodeType implements NodeType {
     public PropertyDefinition[] getPropertyDefinitions() {
         return propertyDefinitions;
     }
-    
-    PropertyDefinition getPropertyDefinition(String name) {
-        for (int i = 0; i < propertyDefinitions.length; i++) {
-            PropertyDefinition pd = propertyDefinitions[i];
-            if (pd.getName().equals(name)) {
-                return pd;
-            }
-        }
-        return null;
-    }
-    
+
     void setPropertyDefinitions(PropertyDefinition[] pds) {
         propertyDefinitions = pds;
     }

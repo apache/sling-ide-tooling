@@ -16,26 +16,25 @@
  */
 package org.apache.sling.ide.impl.vlt;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import javax.jcr.PropertyType;
+import javax.jcr.RepositoryException;
 import javax.jcr.nodetype.NodeDefinition;
 import javax.jcr.nodetype.NodeType;
+import javax.jcr.nodetype.NodeTypeIterator;
+import javax.jcr.nodetype.NodeTypeManager;
 import javax.jcr.nodetype.PropertyDefinition;
-
-import org.apache.sling.ide.transport.RepositoryException;
-import org.apache.sling.ide.transport.RepositoryPath;
-import org.apache.sling.ide.transport.ResourceProxy;
-import org.apache.sling.ide.transport.Result;
 
 public class VltNodeTypeFactory {
 
-    private Map<String,VltNodeType> nodeTypes = new HashMap<>();
-    
+    private final Map<String, VltNodeType> nodeTypes = new HashMap<>();
+
     Map<String, VltNodeType> getNodeTypes() {
         return nodeTypes;
     }
@@ -44,300 +43,97 @@ public class VltNodeTypeFactory {
         return nodeTypes.get(name);
     }
 
-    void init(VltRepository repository) throws RepositoryException {
-        Result<ResourceProxy> jcrSystem = repository.newListTreeNodeCommand(new RepositoryPath("/jcr:system/jcr:nodeTypes"), 3).execute();
-        // phase 1: create all node types
-        for (ResourceProxy child : jcrSystem.get().getChildren()) {
-            
-            VltNodeType nt = createNodeType(child);
-            nodeTypes.put(nt.getName(), nt);
-        }
-        // phase 2: init declared fields
-        for (VltNodeType nt : nodeTypes.values()) {
-            initDeclaredFields(nt);
-        }
-        
-        // at this stage all declared fields are initialized, we can now calculate
-        // the rest
-        
-        // phase 2: initialize the dependency tree (eg superTypes)
-        // - this is a separate phase to make sure, all VltNodeType objects have been created (above)
-        //   hence initTypeDependencyTree can assume all nodetypes exist
-        for (VltNodeType nt : nodeTypes.values()) {
-            initTypeDependencyTree(nt);
+    void init(NodeTypeManager manager) throws RepositoryException {
+        // DAVEx can lose same-name siblings when walking /jcr:system/jcr:nodeTypes as content.
+        NodeTypeIterator types = manager.getAllNodeTypes();
+        List<NodeType> definitions = new ArrayList<>();
+        while (types.hasNext()) {
+            NodeType type = types.nextNodeType();
+            String name = type.getName();
+            definitions.add(type);
+            nodeTypes.put(name, new VltNodeType(name));
         }
 
-        // phase 3: init property definitions
-        for (VltNodeType nt : nodeTypes.values()) {
-            final ResourceProxy child = nt.getResourceProxy();
-            initPropertyDefinitions(nt);
-            initProperties(nt, child);
-        }
-        
-        // phase 4: initialize the allowed primary childnodetypes
-        for (VltNodeType nt : nodeTypes.values()) {
-            initAllowedPrimaryChildNodeTypes(nt);
-        }
-    }
-    
-    private void initDeclaredFields(VltNodeType nt) {
-        final ResourceProxy child = nt.getResourceProxy();
-        String[] superTypeNamess = (String[]) child.getProperties()
-                .get("jcr:supertypes");
-        nt.setDeclaredSupertypeNames(superTypeNamess);
-        if (superTypeNamess!=null) {
-            NodeType[] superTypes = new NodeType[superTypeNamess.length];
-            for (int i = 0; i < superTypeNamess.length; i++) {
-                superTypes[i] = getNodeType(superTypeNamess[i]);
-            }
-            nt.setDeclaredSupertypes(superTypes);
-        }
+        // Copy definitions before logout: Eclipse uses this registry after the JCR session is closed.
+        Map<String, Set<String>> primaryTypesBySupertype = new HashMap<>();
+        for (NodeType type : definitions) {
+            VltNodeType snapshot = getNodeType(type.getName());
+            snapshot.setMixin(type.isMixin());
+            snapshot.setAbstract(type.isAbstract());
+            snapshot.setQueryable(type.isQueryable());
+            snapshot.setHasOrderableChildNodes(type.hasOrderableChildNodes());
+            snapshot.setPrimaryItemName(type.getPrimaryItemName());
+            String[] declaredSupertypeNames = type.getDeclaredSupertypeNames();
+            snapshot.setDeclaredSupertypeNames(declaredSupertypeNames);
+            snapshot.setDeclaredSupertypes(resolveTypes(declaredSupertypeNames));
+            snapshot.setSupertypes(Arrays.stream(type.getSupertypes()).map(NodeType::getName)
+                    .map(this::getNodeType).toArray(NodeType[]::new));
+            snapshot.setDeclaredPropertyDefinitions(copyProperties(type.getDeclaredPropertyDefinitions()));
+            snapshot.setPropertyDefinitions(copyProperties(type.getPropertyDefinitions()));
+            snapshot.setDeclaredChildNodeDefinitions(copyChildren(type.getDeclaredChildNodeDefinitions()));
+            snapshot.setChildNodeDefinitions(copyChildren(type.getChildNodeDefinitions()));
 
-        Set<VltNodeDefinition> nds = new HashSet<>();
-        for (ResourceProxy ntChild : child.getChildren()) {
-            String ntChildName = ntChild.getPath().getName();
-            if (ntChildName.startsWith("jcr:childNodeDefinition")) {
-                VltNodeDefinition nd = handleChildNodeDefinition(ntChild);
-                nds.add(nd);
-            } else if (ntChildName.startsWith("rep:residualChildNodeDefinitions")) {
-                // go through children
-                for (ResourceProxy residualChild : ntChild.getChildren()) {
-                    nds.add(handleChildNodeDefinition(residualChild));
-                }
-            }
-      }
-        nt.setDeclaredChildNodeDefinitions(nds.toArray(new NodeDefinition[0]));
-        initDeclaredPropertyDefinitions(nt, child);
-    }
-
-    private VltNodeType createNodeType(ResourceProxy child) {
-        final VltNodeType nt = new VltNodeType(child);
-        final String name = child.getPath().getName();
-        nt.setName(name);
-        return nt;
-    }
-    
-    private void initDeclaredPropertyDefinitions(VltNodeType nt, ResourceProxy child) {
-        Map<String,VltPropertyDefinition> pds = new HashMap<>();
-        
-        // load propertyDefinition children
-        for (ResourceProxy aChild : child.getChildren()) {
-            String childName = aChild.getPath().getName();
-            if (childName.startsWith("jcr:propertyDefinition")) {
-                String jcrName = (String)aChild.getProperties().get("jcr:name");
-                if (jcrName!=null) {
-                    VltPropertyDefinition pd = new VltPropertyDefinition();
-                    pd.setName(jcrName);
-                    Boolean autoCreated = (Boolean)aChild.getProperties().get("jcr:autoCreated");
-                    if (autoCreated!=null) {
-                        pd.setAutoCreated(autoCreated);
-                    }
-                    Boolean multiple = (Boolean)aChild.getProperties().get("jcr:multiple");
-                    if (multiple!=null) {
-                        pd.setMultiple(multiple);
-                    }
-                    Boolean mandatory = (Boolean)aChild.getProperties().get("jcr:mandatory");
-                    if (mandatory!=null) {
-                        pd.setMandatory(mandatory);
-                    }
-                    Boolean isProtected = (Boolean)aChild.getProperties().get("jcr:protected");
-                    if (isProtected!=null) {
-                        pd.setProtected(isProtected);
-                    }
-                    final Object object = aChild.getProperties().get("jcr:requiredType");
-                    if (object!=null) {
-                        String requiredType = (String)object;
-                        if (requiredType!=null) {
-                            pd.setRequiredType(propertyTypeFromName(requiredType));
-                        }
-                    }
-                    pds.put(jcrName, pd);
+            if (!snapshot.isMixin()) {
+                String name = snapshot.getName();
+                primaryTypesBySupertype.computeIfAbsent(name, key -> new HashSet<>()).add(name);
+                for (NodeType supertype : snapshot.getSupertypes()) {
+                    primaryTypesBySupertype.computeIfAbsent(supertype.getName(), key -> new HashSet<>()).add(name);
                 }
             }
         }
-        
-        // load mandatory
-        String[] mandatoryProperties = (String[]) child.getProperties().get("rep:mandatoryProperties");
-        if (mandatoryProperties!=null) {
-            for (int i = 0; i < mandatoryProperties.length; i++) {
-                String aMandatoryProperty = mandatoryProperties[i];
-                VltPropertyDefinition vpd = pds.get(aMandatoryProperty);
-                if (vpd==null) {
-                    vpd = new VltPropertyDefinition();
-                    vpd.setName(aMandatoryProperty);
-                    pds.put(aMandatoryProperty, vpd);
-                }
-                vpd.setMandatory(true);
-            }
-        }
-        
-        // load protected
-        String[] protectedProperties = (String[]) child.getProperties().get("rep:protectedProperties");
-        if (protectedProperties!=null) {
-            for (int i = 0; i < protectedProperties.length; i++) {
-                String aProtectedProperties = protectedProperties[i];
-                VltPropertyDefinition vpd = pds.get(aProtectedProperties);
-                if (vpd==null) {
-                    vpd = new VltPropertyDefinition();
-                    vpd.setName(aProtectedProperties);
-                    pds.put(aProtectedProperties, vpd);
-                }
-                vpd.setProtected(true);
-            }
-        }
-        
-        nt.setDeclaredPropertyDefinitions(pds.values().toArray(new VltPropertyDefinition[pds.size()]));
-    }
-    
-    private int propertyTypeFromName(String name) {
-        if (name.equalsIgnoreCase(PropertyType.TYPENAME_STRING)) {
-            return PropertyType.STRING;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_BINARY)) {
-            return PropertyType.BINARY;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_BOOLEAN)) {
-            return PropertyType.BOOLEAN;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_LONG)) {
-            return PropertyType.LONG;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_DOUBLE)) {
-            return PropertyType.DOUBLE;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_DECIMAL)) {
-            return PropertyType.DECIMAL;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_DATE)) {
-            return PropertyType.DATE;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_NAME)) {
-            return PropertyType.NAME;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_PATH)) {
-            return PropertyType.PATH;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_REFERENCE)) {
-            return PropertyType.REFERENCE;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_WEAKREFERENCE)) {
-            return PropertyType.WEAKREFERENCE;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_URI)) {
-            return PropertyType.URI;
-        } else if (name.equalsIgnoreCase(PropertyType.TYPENAME_UNDEFINED)) {
-            return PropertyType.UNDEFINED;
-        } else {
-            throw new IllegalArgumentException("unknown type: " + name);
-        }
-    }
 
-    private void initPropertyDefinitions(VltNodeType nt) {
-        Map<String,VltPropertyDefinition> pds = new HashMap<>();
-        
-        PropertyDefinition[] declaredPds = nt.getDeclaredPropertyDefinitions();
-        if (declaredPds!=null) {
-            for (int i = 0; i < declaredPds.length; i++) {
-                PropertyDefinition pd = declaredPds[i];
-                pds.put(pd.getName(), (VltPropertyDefinition) pd);
-            }
-        }
-        
-        NodeType[] superTypes = nt.getSupertypes();
-        if (superTypes!=null) {
-            for (int i = 0; i < superTypes.length; i++) {
-                VltNodeType aSuperType = (VltNodeType) superTypes[i];
-                
-                VltPropertyDefinition[] superTypePds = (VltPropertyDefinition[])aSuperType.getPropertyDefinitions();
-                for (int j = 0; j < superTypePds.length; j++) {
-                    VltPropertyDefinition pd = superTypePds[j];
-                    VltPropertyDefinition existingPd = pds.get(pd.getName());
-                    if (existingPd!=null) {
-                        // merge the two
-                        existingPd.mergeFrom(pd);
-                    } else {
-                        pds.put(pd.getName(), pd);
-                    }
+        for (VltNodeType type : nodeTypes.values()) {
+            Set<String> allowed = new HashSet<>();
+            for (NodeDefinition definition : type.getDeclaredChildNodeDefinitions()) {
+                for (String requiredType : definition.getRequiredPrimaryTypeNames()) {
+                    allowed.addAll(primaryTypesBySupertype.getOrDefault(requiredType, Set.of()));
                 }
             }
-        }
-        nt.setPropertyDefinitions(pds.values().toArray(new VltPropertyDefinition[pds.size()]));
-    }
-
-    private void initProperties(VltNodeType nt, ResourceProxy child) {
-        Boolean isMixin = (Boolean) child.getProperties().get("jcr:isMixin");
-        if (isMixin==null) {
-            nt.setMixin(false);
-        } else {
-            nt.setMixin(isMixin);
-        }
-    }
-    
-    private VltNodeDefinition handleChildNodeDefinition(ResourceProxy child) {
-        
-        VltNodeDefinition nd = new VltNodeDefinition();
-        nd.setName((String) child.getProperties().get("jcr:name"));
-        String[] requiredPrimaryTypes = (String[]) child.getProperties().get(
-                "jcr:requiredPrimaryTypes");
-        nd.setRequiredPrimaryTypeNames(requiredPrimaryTypes);
-        if (requiredPrimaryTypes != null && requiredPrimaryTypes.length!=0) {
-            NodeType[] nts = new NodeType[requiredPrimaryTypes.length];
-            for (int i = 0; i < requiredPrimaryTypes.length; i++) {
-                String pt = requiredPrimaryTypes[i];
-                VltNodeType nt = getNodeType(pt);
-                nts[i] = nt;
-            }
-            nd.setRequiredPrimaryTypes(nts);
-        }
-        
-//        String[] defaultPrimaryTypes = (String[])
-//        child.getProperties().get("jcr:defaultPrimaryTypes");
-        
-        return nd;
-    }
-
-    private void initTypeDependencyTree(VltNodeType nt) {
-        final String[] superTypeNames = nt.getDeclaredSupertypeNames();
-        if (superTypeNames == null) {
-            return;
-        }
-        // collect all the supertype names
-        Set<NodeType> allSuperTypes = new HashSet<>();
-        initSuperTypes(allSuperTypes, nt);
-        nt.setSupertypes(allSuperTypes.toArray(new NodeType[0]));
-    }
-
-    private void initSuperTypes(Set<NodeType> allSuperTypes, VltNodeType nt) {
-        final NodeType[] declaredSupertypes = nt.getDeclaredSupertypes();
-        if (declaredSupertypes==null) {
-            return;
-        }
-        for (int i = 0; i < declaredSupertypes.length; i++) {
-            VltNodeType superType = (VltNodeType) declaredSupertypes[i];
-            allSuperTypes.add(superType);
-            nt.addSuperType(superType);
-            initSuperTypes(allSuperTypes, superType);
+            type.setAllowedPrimaryChildNodeTypes(allowed);
         }
     }
 
-    private void initAllowedPrimaryChildNodeTypes(VltNodeType nt0) throws RepositoryException {
-        NodeDefinition[] declaredChildNodeDefinitions = nt0.getDeclaredChildNodeDefinitions();
-        Set<String> allowedChildNodeTypes = new HashSet<>();
-        if (declaredChildNodeDefinitions!=null) {
-            for (int i = 0; i < declaredChildNodeDefinitions.length; i++) {
-                NodeDefinition nodeDefinition = declaredChildNodeDefinitions[i];
-                NodeType[] requiredPrimaryTypes = nodeDefinition.getRequiredPrimaryTypes();
-                if (requiredPrimaryTypes!=null) {
-                    for (int j = 0; j < requiredPrimaryTypes.length; j++) {
-                        VltNodeType aRequiredPrimaryType = (VltNodeType) requiredPrimaryTypes[j];
-                        if (aRequiredPrimaryType==null) {
-                            throw new IllegalStateException("Found a required primary type with value 'null' in the array returned via " +
-                            "'nodeDefinition.getRequiredPrimaryTypes()' for type: " + nodeDefinition.getName());
-                        }
-                        Set<VltNodeType> allKnownChildTypes = aRequiredPrimaryType.getAllKnownChildTypes();
-                        for (Iterator<VltNodeType> it = allKnownChildTypes.iterator(); it.hasNext();) {
-                            VltNodeType aChildType = it.next();
-                            VltNodeType nt2 = getNodeType(aChildType.getName());
-                            if (!nt2.isMixin()) {
-                                // mixins cannot be primary node types!
-                                allowedChildNodeTypes.add(nt2.getName());
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        nt0.setAllowedPrimaryChildNodeTypes(allowedChildNodeTypes);
+    private NodeType[] resolveTypes(String[] names) {
+        return Arrays.stream(names).map(this::getNodeType).toArray(NodeType[]::new);
     }
 
+    private NodeDefinition[] copyChildren(NodeDefinition[] definitions) {
+        return Arrays.stream(definitions).map(definition -> {
+            String[] requiredTypes = definition.getRequiredPrimaryTypeNames();
+            String defaultType = definition.getDefaultPrimaryTypeName();
+            VltNodeDefinition copy = new VltNodeDefinition();
+            copy.setDeclaringNodeType(getNodeType(definition.getDeclaringNodeType().getName()));
+            copy.setName(definition.getName());
+            copy.setOnParentVersion(definition.getOnParentVersion());
+            copy.setAutoCreated(definition.isAutoCreated());
+            copy.setMandatory(definition.isMandatory());
+            copy.setProtected(definition.isProtected());
+            copy.setAllowsSameNameSiblings(definition.allowsSameNameSiblings());
+            copy.setRequiredPrimaryTypeNames(requiredTypes);
+            copy.setRequiredPrimaryTypes(resolveTypes(requiredTypes));
+            copy.setDefaultPrimaryTypeName(defaultType);
+            copy.setDefaultPrimaryType(getNodeType(defaultType));
+            return copy;
+        }).toArray(NodeDefinition[]::new);
+    }
 
+    private PropertyDefinition[] copyProperties(PropertyDefinition[] definitions) {
+        return Arrays.stream(definitions).map(definition -> {
+            VltPropertyDefinition copy = new VltPropertyDefinition();
+            copy.setDeclaringNodeType(getNodeType(definition.getDeclaringNodeType().getName()));
+            copy.setName(definition.getName());
+            copy.setOnParentVersion(definition.getOnParentVersion());
+            copy.setAutoCreated(definition.isAutoCreated());
+            copy.setMandatory(definition.isMandatory());
+            copy.setProtected(definition.isProtected());
+            copy.setAvailableQueryOperators(definition.getAvailableQueryOperators());
+            copy.setDefaultValues(definition.getDefaultValues());
+            copy.setRequiredType(definition.getRequiredType());
+            copy.setValueConstraints(definition.getValueConstraints());
+            copy.setFullTextSearchable(definition.isFullTextSearchable());
+            copy.setMultiple(definition.isMultiple());
+            copy.setQueryOrderable(definition.isQueryOrderable());
+            return copy;
+        }).toArray(PropertyDefinition[]::new);
+    }
 }
