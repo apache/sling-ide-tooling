@@ -49,6 +49,7 @@ import org.apache.http.client.AuthCache;
 import org.apache.http.client.CredentialsProvider;
 import org.apache.http.client.HttpResponseException;
 import org.apache.http.client.ResponseHandler;
+import org.apache.http.client.config.CookieSpecs;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.HttpGet;
@@ -106,9 +107,10 @@ public class HttpOsgiClient implements OsgiClient, AutoCloseable {
 		// Generate BASIC scheme object and add it to the local auth cache
 		BasicScheme basicAuth = new BasicScheme();
 		authCache.put(targetHost, basicAuth);
-		// set timeouts
+		// Set timeouts, configure cookie spec following to what the Web Console does
 		RequestConfig requestConfig = RequestConfig.custom()
-				.setConnectTimeout(DEFAULT_CONNECT_TIMEOUT_SECONDS * 1000) 
+				.setCookieSpec(CookieSpecs.STANDARD)
+				.setConnectTimeout(DEFAULT_CONNECT_TIMEOUT_SECONDS * 1000)
 				.setSocketTimeout(DEFAULT_SOCKET_TIMEOUT_SECONDS * 1000).build();
 		httpClient = HttpClients.custom().setDefaultCredentialsProvider(credsProvider)
 				.setDefaultRequestConfig(requestConfig).build();
