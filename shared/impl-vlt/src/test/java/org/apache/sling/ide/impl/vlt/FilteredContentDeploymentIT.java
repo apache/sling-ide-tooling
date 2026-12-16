@@ -79,7 +79,7 @@ public class FilteredContentDeploymentIT {
 
         Slf4jLogger logger = new Slf4jLogger();
         VaultFsLocator locator = new VaultFsLocatorImpl();
-        project = new FSWorkspaceProject(projectRoot.toFile(), projectRoot.toFile(), new VltFilterLocator(locator));
+        project = new FSWorkspaceProject(projectRoot.toFile(), projectRoot.toFile(), new VltFilterLocator());
         factory = new DefaultSyncCommandFactory(new VltSerializationManager(logger, locator) {
             @Override
             public SerializationStructure readSerializationStructure(WorkspaceFile file) throws IOException {

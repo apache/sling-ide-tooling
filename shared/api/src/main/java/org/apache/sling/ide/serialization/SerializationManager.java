@@ -19,6 +19,7 @@ package org.apache.sling.ide.serialization;
 import java.io.File;
 import java.io.IOException;
 
+import org.apache.sling.ide.filter.Filter;
 import org.apache.sling.ide.sync.content.WorkspaceFile;
 import org.apache.sling.ide.sync.content.WorkspacePath;
 import org.apache.sling.ide.sync.content.WorkspaceResource;
@@ -65,7 +66,17 @@ public interface SerializationManager {
      */
     String getLocalName(String repositoryName);
 
-    SerializationDataBuilder newBuilder(Repository repository, File contentSyncRoot) throws SerializationException;
+    /**
+     * Creates a builder using the selected workspace filter.
+     *
+     * @param repository the repository to read from
+     * @param contentSyncRoot the local content sync root
+     * @param filter the filter to apply, must not be null
+     * @return the serialization data builder
+     * @throws SerializationException if the builder cannot be created or the filter is unsupported
+     */
+    SerializationDataBuilder newBuilder(Repository repository, File contentSyncRoot, Filter filter)
+            throws SerializationException;
 
     /**
      * Reads the serialization data from the given file and creates a resource proxy

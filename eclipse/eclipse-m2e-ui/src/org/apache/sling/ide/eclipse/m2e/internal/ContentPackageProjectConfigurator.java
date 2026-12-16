@@ -16,21 +16,27 @@
  */
 package org.apache.sling.ide.eclipse.m2e.internal;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
+import org.apache.maven.artifact.versioning.ComparableVersion;
+import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.project.MavenProject;
 import org.apache.sling.ide.eclipse.core.ConfigurationHelper;
+import org.apache.sling.ide.eclipse.core.ProjectUtil;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Path;
@@ -41,6 +47,7 @@ import org.eclipse.jst.j2ee.project.facet.IJ2EEModuleFacetInstallDataModelProper
 import org.eclipse.jst.j2ee.web.project.facet.IWebFacetInstallDataModelProperties;
 import org.eclipse.jst.j2ee.web.project.facet.WebFacetInstallDataModelProvider;
 import org.eclipse.jst.j2ee.web.project.facet.WebFacetUtils;
+import org.eclipse.m2e.core.project.IMavenProjectFacade;
 import org.eclipse.m2e.core.project.configurator.ProjectConfigurationRequest;
 import org.eclipse.ui.statushandlers.StatusManager;
 import org.eclipse.wst.common.frameworks.datamodel.DataModelFactory;
@@ -65,6 +72,10 @@ public class ContentPackageProjectConfigurator extends AbstractProjectConfigurat
     private static final String M2E_JAVA_FACET_VERSION = "sling.ide.m2e.contentpackage.javaFacetVersion";
     private static final String M2E_WEB_FACET_VERSION = "sling.ide.m2e.contentpackage.webFacetVersion";
 
+    private static final String FILEVAULT_GROUP_ID = "org.apache.jackrabbit";
+    private static final String FILEVAULT_ARTIFACT_ID = "filevault-package-maven-plugin";
+    private static final ComparableVersion MIN_GENERATED_FILTER_VERSION = new ComparableVersion("1.3.6");
+
     @Override
     public void configure(ProjectConfigurationRequest configRequest, IProgressMonitor progressMonitor) throws CoreException {
 
@@ -74,6 +85,7 @@ public class ContentPackageProjectConfigurator extends AbstractProjectConfigurat
         deleteMarkers(pomFile);
 
         if (!getPreferences().isContentPackageProjectConfiguratorEnabled()) {
+            ProjectUtil.setGeneratedPackageDirectory(project, null);
             trace("M2E project configurator for packing type 'content-package' was disabled through preference.");
             return;
         }
@@ -81,6 +93,7 @@ public class ContentPackageProjectConfigurator extends AbstractProjectConfigurat
         MavenProject mavenProject = configRequest.mavenProject();
         boolean active = !"false".equalsIgnoreCase(mavenProject.getProperties().getProperty(M2E_ACTIVE));
         if(!active) {
+            ProjectUtil.setGeneratedPackageDirectory(project, null);
             trace("M2E project configurator for packing type 'content-package' was disabled with Maven property {0}", M2E_ACTIVE);
             return;
         }
@@ -88,7 +101,8 @@ public class ContentPackageProjectConfigurator extends AbstractProjectConfigurat
         trace("Configuring {0} with packaging 'content-package'...", mavenProject);
         
         // core configuration for sling ide plugin
-        
+        ProjectUtil.setGeneratedPackageDirectory(project, getGeneratedPackageDirectory(configRequest, progressMonitor));
+
         try {
             Optional<java.nio.file.Path> contentSyncPath = MavenProjectUtils.guessJcrRootFolder(mavenProject);
             if (!contentSyncPath.isPresent()) {
@@ -111,6 +125,68 @@ public class ContentPackageProjectConfigurator extends AbstractProjectConfigurat
         }
         
         trace("Done converting .");
+    }
+
+    @Override
+    public void unconfigure(ProjectConfigurationRequest request, IProgressMonitor monitor) {
+        IProject project = request.mavenProjectFacade().getProject();
+        ProjectUtil.setGeneratedPackageDirectory(project, null);
+        trace("Cleared FileVault workDirectory while removing Maven configuration for {0}", project.getName());
+    }
+
+    private IPath getGeneratedPackageDirectory(ProjectConfigurationRequest request, IProgressMonitor monitor)
+            throws CoreException {
+        IMavenProjectFacade facade = request.mavenProjectFacade();
+        String projectName = facade.getProject().getName();
+        List<MojoExecution> executions = facade.getMojoExecutions(FILEVAULT_GROUP_ID, FILEVAULT_ARTIFACT_ID,
+                monitor, "generate-metadata");
+        if (executions.size() != 1) {
+            trace("Using source filter lookup for {0}: expected one FileVault generate-metadata execution, found {1}",
+                    projectName, executions.size());
+            return null;
+        }
+
+        MojoExecution execution = executions.get(0);
+        if (new ComparableVersion(execution.getVersion()).compareTo(MIN_GENERATED_FILTER_VERSION) < 0) {
+            trace("Using source filter lookup for {0}: FileVault {1} is below the supported version {2}",
+                    projectName, execution.getVersion(), MIN_GENERATED_FILTER_VERSION);
+            return null;
+        }
+
+        MavenProject project = request.mavenProject();
+        String classifier = getParameterValue(project, "classifier", String.class, execution, monitor);
+        if (classifier != null && !classifier.isBlank()) {
+            trace("Using source filter lookup for {0}: FileVault execution {1} has classifier {2}",
+                    projectName, execution.getExecutionId(), classifier);
+            return null;
+        }
+        File filterSource = getParameterValue(project, "filterSource", File.class, execution, monitor);
+        // FileVault's incremental build only tracks changes to an explicitly configured filterSource.
+        if (filterSource == null) {
+            trace("Using source filter lookup for {0}: FileVault execution {1} has no explicit filterSource",
+                    projectName, execution.getExecutionId());
+            return null;
+        }
+
+        File workDirectory = getParameterValue(project, "workDirectory", File.class, execution, monitor);
+        if (workDirectory == null) {
+            trace("Using source filter lookup for {0}: FileVault execution {1} has no workDirectory",
+                    projectName, execution.getExecutionId());
+            return null;
+        }
+
+        java.nio.file.Path baseDirectory = project.getBasedir().toPath().normalize();
+        java.nio.file.Path generatedDirectory = workDirectory.toPath().normalize();
+        if (!generatedDirectory.startsWith(baseDirectory)) {
+            trace("Using source filter lookup for {0}: FileVault workDirectory {1} is outside the project",
+                    projectName, generatedDirectory);
+            return null;
+        }
+
+        IPath path = Path.fromOSString(baseDirectory.relativize(generatedDirectory).toString());
+        trace("Using generated filter for {0} from workDirectory {1}, execution {2} (FileVault {3})",
+                projectName, path.isEmpty() ? "." : path, execution.getExecutionId(), execution.getVersion());
+        return path;
     }
 
     /**

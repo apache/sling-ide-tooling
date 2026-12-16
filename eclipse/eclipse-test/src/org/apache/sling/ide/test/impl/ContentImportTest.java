@@ -25,12 +25,14 @@ import static org.junit.Assert.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
 
 import javax.jcr.Node;
 import javax.jcr.RepositoryException;
 import javax.jcr.Session;
 import javax.jcr.ValueFactory;
 
+import org.apache.sling.ide.eclipse.core.ProjectUtil;
 import org.apache.sling.ide.eclipse.core.internal.Activator;
 import org.apache.sling.ide.eclipse.ui.internal.ImportRepositoryContentAction;
 import org.apache.sling.ide.serialization.SerializationException;
@@ -146,6 +148,37 @@ public class ContentImportTest {
         runImport(contentProject);
 
         assertThat(contentProject.findMember("jcr_root/content/test-root/de"), nullValue());
+    }
+
+    @Test
+    public void importsContentIncludedOnlyByTheGeneratedFilter() throws Exception {
+        IProject contentProject = projectRule.getProject();
+        ProjectAdapter project = new ProjectAdapter(contentProject);
+        project.addNatures(JavaCore.NATURE_ID, "org.eclipse.wst.common.project.facet.core.nature");
+        project.installFacet("sling.content", "1.0");
+        project.ensureDirectoryExists(Path.fromPortableString("jcr_root/content/test-root"));
+        project.createVltFilterWithRoots("/content/test-root/en");
+
+        var generatedDirectory = Path.fromPortableString("target/vault-work");
+        project.createOrUpdateFile(generatedDirectory.append("META-INF/vault/filter.xml"), new ByteArrayInputStream("""
+                <workspaceFilter version="1.0">
+                  <filter root="/content/test-root/en"/>
+                  <filter root="/content/test-root/de"/>
+                </workspaceFilter>
+                """.getBytes(StandardCharsets.UTF_8)));
+        ProjectUtil.setGeneratedPackageDirectory(contentProject, generatedDirectory);
+
+        wstServer.waitForServerToStart();
+        new ServerAdapter(wstServer.getServer()).installModule(contentProject);
+        deh.clearUnexpectedEventsAfterSettling();
+
+        RepositoryAccessor repo = new RepositoryAccessor(config);
+        repo.createNode("/content/test-root/de", "nt:folder");
+        byte[] contents = "generated filter".getBytes(StandardCharsets.UTF_8);
+        repo.createFile("/content/test-root/de/example.txt", contents);
+        runImport(contentProject);
+
+        assertThat(contentProject, hasFile("jcr_root/content/test-root/de/example.txt", contents));
     }
 
     @Test

@@ -19,8 +19,11 @@ package org.apache.sling.ide.test.impl;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.nullValue;
 import static org.junit.Assert.assertThat;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 
 import org.apache.sling.ide.eclipse.core.ProjectUtil;
 import org.apache.sling.ide.test.impl.helpers.ProjectAdapter;
@@ -36,6 +39,9 @@ import org.junit.Rule;
 import org.junit.Test;
 
 public class ProjectUtilTest {
+
+    private static final IPath GENERATED_DIRECTORY = Path.fromPortableString("target/vault-work");
+    private static final IPath GENERATED_FILTER = GENERATED_DIRECTORY.append("META-INF/vault/filter.xml");
 
     @Rule
     public TemporaryProject projectRule = new TemporaryProject();
@@ -74,7 +80,37 @@ public class ProjectUtilTest {
                 equalTo("META-INF/vault/filter.xml"));
 
     }
-    
+
+    @Test
+    public void missingGeneratedFilterDoesNotFallBackToSource() {
+        ProjectUtil.setGeneratedPackageDirectory(contentProject, GENERATED_DIRECTORY);
+
+        assertThat(ProjectUtil.findFilterPath(contentProject), nullValue());
+        CoreException exception = assertThrows(CoreException.class, () -> ProjectUtil.loadFilter(contentProject));
+        assertTrue(exception.getStatus().getMessage().contains(GENERATED_FILTER.toPortableString()));
+        assertTrue(exception.getStatus().getMessage().contains("Run a full build in Eclipse"));
+    }
+
+    @Test
+    public void malformedGeneratedFilterDoesNotFallBackToSource() throws CoreException {
+        ProjectUtil.setGeneratedPackageDirectory(contentProject, GENERATED_DIRECTORY);
+        project.createOrUpdateFile(GENERATED_FILTER, new ByteArrayInputStream("<invalid/>".getBytes(StandardCharsets.UTF_8)));
+
+        CoreException exception = assertThrows(CoreException.class, () -> ProjectUtil.loadFilter(contentProject));
+        assertTrue(exception.getStatus().getMessage().contains("Run a full build in Eclipse"));
+    }
+
+    @Test
+    public void generatedDirectoryCanBeTheProjectRoot() throws CoreException {
+        IPath generatedFilter = Path.fromPortableString("META-INF/vault/filter.xml");
+        project.createOrUpdateFile(generatedFilter.removeLastSegments(1).append("filter-vlt.xml"),
+                new ByteArrayInputStream("<invalid/>".getBytes(StandardCharsets.UTF_8)));
+        ProjectUtil.setGeneratedPackageDirectory(contentProject, Path.EMPTY);
+
+        assertThat(ProjectUtil.findFilterPath(contentProject), equalTo(contentProject.getFile(generatedFilter).getLocation()));
+        assertTrue(ProjectUtil.loadFilter(contentProject) != null);
+    }
+
     @Test
     public void defaultContentSyncRootIsReturned() throws Exception {
 

@@ -27,6 +27,7 @@ import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jface.viewers.IStructuredSelection;
@@ -61,7 +62,6 @@ public class ImportWizardPage extends WizardDataTransferPage {
 	private Label adjustJcrRootText;
     private IFolder importRoot;
     private Composite adjustComposite;
-    private boolean hasValidFilter;
 
 	/**
 	 * Creates an import wizard page for importing from a Sling Repository. If
@@ -94,7 +94,6 @@ public class ImportWizardPage extends WizardDataTransferPage {
         if (importRoot != null) {
             project = importRoot.getProject();
         }
-        hasValidFilter = false;
 	}
 	
     public IResource getResource() {
@@ -323,18 +322,13 @@ public class ImportWizardPage extends WizardDataTransferPage {
         adjustComposite.setVisible(project != null);
         adjustComposite.getParent().layout();
         
-        if (importRoot != null) {
-            IFile filterFile = getFilter();
-
-            if (filterFile != null && filterFile.exists()) {
-                importLabel.setText("Will apply import filter from /" + filterFile.getProjectRelativePath() + ".");
-                if ( !hasValidFilter ) {
-                    hasValidFilter = true;
-                    setPageComplete(determinePageCompletion());
-                }
-            }
-            importLabel.setVisible(true);
+        IFile filterFile = getFilter();
+        if (filterFile != null && filterFile.exists()) {
+            importLabel.setText("Will apply import filter from /" + filterFile.getProjectRelativePath() + ".");
+        } else {
+            importLabel.setText("");
         }
+        importLabel.setVisible(importRoot != null);
         importLabel.getParent().layout();
     }
 
@@ -358,18 +352,22 @@ public class ImportWizardPage extends WizardDataTransferPage {
 			// still under construction
 			return true;
 		}
-		if (!hasValidFilter) {
-            setErrorMessage("No valid filter found in this project!");
+        if (project == null || importRoot == null) {
+            setErrorMessage("Please select a location to import to");
+            return false;
+        }
+        try {
+            if (ProjectUtil.loadFilter(project) == null) {
+                setErrorMessage("No valid filter found in this project!");
+                return false;
+            }
+        } catch (CoreException e) {
+            setErrorMessage(e.getStatus().getMessage());
             return false;
         }
         if (adjustJcrRootText != null) {
             adjustJcrRootText();
             adjustJcrRootText.getParent().pack();
-        }
-
-        if (project == null || importRoot == null) {
-            setErrorMessage("Please select a location to import to");
-            return false;
         }
 
         String repositoryError = repositoryCombo.getErrorMessage();
